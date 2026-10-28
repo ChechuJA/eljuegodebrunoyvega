@@ -8,18 +8,38 @@ function registerGame() {
   const goalBottom = 323;
   const keys = new Set();
   const winningScore = 5;
-  const matchDuration = 180;
+  const humanMatchDuration = 180;
+  const cpuMatchDuration = 300;
+  const cpuScoreLimit = 4;
+  const cpuStyles = [
+    { name: 'Presión total', speed: 1.2, passChance: 0.42, shotChance: 0.64 },
+    { name: 'Pases en equipo', speed: 1.08, passChance: 0.76, shotChance: 0.42 },
+    { name: 'Contraataque', speed: 1.28, passChance: 0.3, shotChance: 0.7 },
+    { name: 'Defensa valiente', speed: 1.12, passChance: 0.56, shotChance: 0.52 }
+  ];
   const playerNames = ['Mateo', 'Pablo', 'Alejandra', 'Julia', 'Martina', 'Alonso', 'Alex', 'Gabriel', 'Vera', 'Paula', 'Claudia', 'Kloe', 'Atenea', 'Ali'];
   let animationFrame;
   let gameState = 'intro';
   let gameMode = 'humans';
-  let remainingTime = matchDuration;
+  let remainingTime = humanMatchDuration;
   let rosterDescription = '';
   let possession = null;
   let intendedPassReceiver = null;
   let actionMessage = '';
   let actionTimer = 0;
   let goalFlash = 0;
+  let goalCelebration = 0;
+  let goalScorer = null;
+  let cpuRound = 0;
+  let cpuRoundRemaining = 0;
+  let penaltyScores = [[], []];
+  let penaltyTeamIndex = 0;
+  let penaltyFirstTeam = 0;
+  let penaltyTimer = 0;
+  let penaltyMessage = '';
+  let penaltyWinner = -1;
+  let matchWinner = -1;
+  let cpuGoldenGoal = false;
   let lastTime = 0;
 
   canvas.width = width;
@@ -39,6 +59,7 @@ function registerGame() {
       x, y, homeX: x, homeY: y, radius: 14, speed: 3.6,
       color: team.color, dark: team.dark, highlight: team.highlight, ink: team.ink,
       facingX: team.direction, facingY: 0, kickCooldown: 0, tackleCooldown: 0, dribbleCooldown: 0, index,
+      teamIndex,
       name: playerNames[teamIndex * 7 + index], role: index === 0 ? 'Portero' : 'Jugador'
     }));
   });
@@ -54,8 +75,19 @@ function registerGame() {
     intendedPassReceiver = null;
     ball.vx = 0;
     ball.vy = 0;
-    team.aiActionCooldown = 70;
+    team.aiActionCooldown = 42 + Math.random() * 35;
     announceAction(message);
+  }
+
+  function chooseCpuStyles() {
+    teams.forEach(team => {
+      team.cpuStyle = cpuStyles[Math.floor(Math.random() * cpuStyles.length)];
+    });
+    cpuRoundRemaining = 38 + Math.random() * 24;
+    cpuRound += 1;
+    if (gameMode === 'cpu' && gameState === 'playing') {
+      announceAction(`Almudena: ronda ${cpuRound}, ${teams[0].cpuStyle.name} contra ${teams[1].cpuStyle.name} ⚽`);
+    }
   }
 
   function randomizeTeams() {
@@ -75,12 +107,17 @@ function registerGame() {
     rosterDescription = teams.map(team => `${team.name}: ${team.players.map(player => `${player.name} (${player.role})`).join(', ')}`).join('. ');
   }
 
-  function resetPositions() {
+  function resetPositions(kickoffTeamIndex = null) {
     teams.forEach(team => { team.controlledIndex = 6; });
     possession = null;
     intendedPassReceiver = null;
-    actionMessage = '';
-    actionTimer = 0;
+    if (gameMode === 'cpu' && kickoffTeamIndex !== null) {
+      const team = teams[kickoffTeamIndex];
+      setPossession(team, team.players[6], `¡Saca ${team.name}! Almudena da la señal`);
+    } else {
+      actionMessage = '';
+      actionTimer = 0;
+    }
     teams.forEach(team => team.players.forEach(player => {
       player.x = player.homeX;
       player.y = player.homeY;
@@ -96,18 +133,37 @@ function registerGame() {
   function startMatch(mode = 'humans') {
     gameMode = mode;
     teams.forEach(team => { team.score = 0; });
-    remainingTime = matchDuration;
+    remainingTime = mode === 'cpu' ? cpuMatchDuration : humanMatchDuration;
+    goalFlash = 0;
+    goalCelebration = 0;
+    goalScorer = null;
+    cpuRound = 0;
+    penaltyScores = [[], []];
+    penaltyTeamIndex = 0;
+    penaltyFirstTeam = 0;
+    penaltyTimer = 0;
+    penaltyMessage = '';
+    penaltyWinner = -1;
+    matchWinner = -1;
+    cpuGoldenGoal = false;
     randomizeTeams();
-    resetPositions();
+    resetPositions(mode === 'cpu' ? Math.floor(Math.random() * teams.length) : null);
     setGameState('playing');
+    if (mode === 'cpu') chooseCpuStyles();
   }
 
   function setGameState(state) {
     gameState = state;
+    const penaltyWinnerDescription = matchWinner !== -1
+      ? `Gana ${teams[matchWinner].name} con gol de oro. Partido terminado: pulsa R o toca el campo para repetir.`
+      : penaltyWinner === -1
+        ? 'Partido terminado: pulsa R o toca el campo para repetir.'
+        : `Gana ${teams[penaltyWinner].name} en los penaltis. Partido terminado: pulsa R o toca el campo para repetir.`;
     const labels = {
       intro: 'Fútbol 7: elige jugar dos personas o CPU 1 contra CPU 2. Espacio inicia dos personas y 2 inicia CPU.',
-      playing: `Partido de fútbol 7 en curso: ${gameMode === 'cpu' ? 'CPU 1 contra CPU 2' : 'dos jugadores'}, máximo 3 minutos o 5 goles.${gameMode === 'humans' ? ' Ctrl izquierdo: cambiar jugador blanco. Ctrl derecho: cambiar jugador azul.' : ''}`,
-      gameOver: 'Partido terminado: pulsa R o toca el campo para repetir.'
+      playing: `Partido de fútbol 7 en curso: ${gameMode === 'cpu' ? `CPU 1 contra CPU 2, 5 minutos, máximo 4 goles; ${cpuGoldenGoal ? '4-4, gol de oro: el siguiente decide' : 'si empatan al final, tanda de penaltis'}` : 'dos jugadores, máximo 3 minutos o 5 goles'}.${gameMode === 'humans' ? ' Ctrl izquierdo: cambiar jugador blanco. Ctrl derecho: cambiar jugador azul.' : ''}`,
+      penalties: `Tanda de penaltis entre ${teams[0].name} y ${teams[1].name}. Almudena arbitra. Marcador ${teams[0].score} - ${teams[1].score}.`,
+      gameOver: penaltyWinnerDescription
     };
     canvas.setAttribute('aria-label', `${labels[state]} ${rosterDescription}. Árbitra: Almudena, de negro.`);
   }
@@ -167,7 +223,11 @@ function registerGame() {
     const distance = Math.hypot(carrier.x - defender.x, carrier.y - defender.y);
     if (distance > defender.radius + carrier.radius + 22) return;
     defender.tackleCooldown = 36;
-    if (Math.random() < 0.48) setPossession(team, defender, `${defender.name} roba el balón a ${carrier.name}`);
+    const scoreGap = gameMode === 'cpu'
+      ? teams.find(otherTeam => otherTeam !== team).score - team.score
+      : 0;
+    const stealChance = gameMode === 'cpu' ? 0.4 + (scoreGap >= 2 ? 0.18 : 0) : 0.48;
+    if (Math.random() < stealChance) setPossession(team, defender, `${defender.name} roba el balón a ${carrier.name}`);
     else announceAction(`${defender.name} intenta robar el balón`);
   }
 
@@ -190,14 +250,16 @@ function registerGame() {
         : player.index !== 6 || (possession && possession.team === team && possession.player !== player)
     ).filter(player => !possession || possession.player !== player);
     const teamHasBall = possession && possession.team === team;
-    const nearestPlayer = availablePlayers.reduce((closest, player) => {
-      return Math.hypot(ball.x - player.x, ball.y - player.y) < Math.hypot(ball.x - closest.x, ball.y - closest.y)
-        ? player
-        : closest;
-    }, availablePlayers[0]);
+    const chasers = teamHasBall ? [] : availablePlayers
+      .slice()
+      .sort((first, second) =>
+        Math.hypot(ball.x - first.x, ball.y - first.y) - Math.hypot(ball.x - second.x, ball.y - second.y)
+      )
+      .slice(0, gameMode === 'cpu' ? 2 : 1);
 
     availablePlayers.forEach(player => {
-      const chasing = !teamHasBall && player === nearestPlayer && Math.hypot(ball.x - player.x, ball.y - player.y) < 190;
+      const chasing = !teamHasBall && chasers.includes(player) &&
+        Math.hypot(ball.x - player.x, ball.y - player.y) < (gameMode === 'cpu' ? 270 : 190);
       const targetX = teamHasBall
         ? player.homeX + (ball.x - width / 2) * 0.12 + team.direction * 38
         : chasing ? ball.x - team.direction * 24 : player.homeX + (ball.x - width / 2) * 0.08;
@@ -208,7 +270,12 @@ function registerGame() {
       const dy = targetY - player.y;
       const distance = Math.hypot(dx, dy);
       if (distance > 1) {
-        const step = Math.min(distance, (chasing ? 2.5 : 1.2) * Math.min(delta, 2));
+        const scoreGap = gameMode === 'cpu'
+          ? teams.find(otherTeam => otherTeam !== team).score - team.score
+          : 0;
+        const comebackBoost = scoreGap >= 2 ? 1.45 : scoreGap === 1 ? 1.2 : 1;
+        const chaseSpeed = gameMode === 'cpu' ? 3.3 * (team.cpuStyle?.speed || 1) * comebackBoost : 2.5;
+        const step = Math.min(distance, (chasing ? chaseSpeed : 1.2) * Math.min(delta, 2));
         player.x += dx / distance * step;
         player.y += dy / distance * step;
       }
@@ -232,7 +299,9 @@ function registerGame() {
     const dy = (target ? target.y : ball.y) - player.y;
     const distance = Math.hypot(dx, dy);
     if (distance > 1) {
-      const step = Math.min(distance, player.speed * delta);
+      const scoreGap = teams.find(otherTeam => otherTeam !== team).score - team.score;
+      const comebackBoost = scoreGap >= 2 ? 1.45 : scoreGap === 1 ? 1.2 : scoreGap <= -2 ? 0.9 : 1;
+      const step = Math.min(distance, player.speed * 1.05 * (team.cpuStyle?.speed || 1) * comebackBoost * delta);
       player.x += dx / distance * step;
       player.y += dy / distance * step;
       player.facingX = Math.sign(dx) || player.facingX;
@@ -245,6 +314,15 @@ function registerGame() {
     if (target) attemptTackle(team, player, target);
   }
 
+  function moveCpuGoalkeeper(team, delta) {
+    const keeper = team.players[0];
+    const targetY = Math.max(goalTop + 18, Math.min(goalBottom - 18, ball.y));
+    const difference = targetY - keeper.y;
+    const step = Math.min(Math.abs(difference), 1.5 * delta);
+    keeper.y += Math.sign(difference) * step;
+    keeper.x = keeper.homeX;
+  }
+
   function moveCpuCarrier(team, delta) {
     const player = possession.player;
     const opponents = teams.find(otherTeam => otherTeam !== team).players.slice(1);
@@ -255,7 +333,7 @@ function registerGame() {
     );
     const pressure = Math.hypot(nearestOpponent.x - player.x, nearestOpponent.y - player.y);
     player.dribbleCooldown = Math.max(0, player.dribbleCooldown - delta);
-    let moveY = 0;
+    let moveY = Math.sin((player.x + player.y + cpuRound * 53) * 0.025) * 0.32;
     if (pressure < 88) {
       moveY = player.y <= nearestOpponent.y ? -0.9 : 0.9;
       if (player.dribbleCooldown === 0) {
@@ -266,8 +344,12 @@ function registerGame() {
     if (player.y < field.top + 55) moveY = 0.65;
     if (player.y > field.bottom - 55) moveY = -0.65;
     const magnitude = Math.hypot(1, moveY);
-    player.x += team.direction / magnitude * player.speed * 0.78 * delta;
-    player.y += moveY / magnitude * player.speed * 0.78 * delta;
+    const scoreGap = teams.find(otherTeam => otherTeam !== team).score - team.score;
+    const lateBoost = remainingTime < 75 ? 1.12 : 1;
+    const comebackBoost = scoreGap >= 2 ? 1.55 : scoreGap === 1 ? 1.3 : scoreGap <= -2 ? 0.9 : 1;
+    player.x += team.direction / magnitude * player.speed * (team.cpuStyle?.speed || 1) *
+      0.76 * lateBoost * comebackBoost * delta;
+    player.y += moveY / magnitude * player.speed * (team.cpuStyle?.speed || 1) * 0.76 * delta;
     player.x = Math.max(field.left + player.radius, Math.min(field.right - player.radius, player.x));
     player.y = Math.max(field.top + player.radius, Math.min(field.bottom - player.radius, player.y));
     player.facingX = team.direction;
@@ -300,7 +382,11 @@ function registerGame() {
       const distance = Math.hypot(player.x - carrier.x, player.y - carrier.y);
       const openSpace = Math.min(...opponents.map(opponent => Math.hypot(opponent.x - player.x, opponent.y - player.y)));
       const progress = (player.x - carrier.x) * team.direction;
-      return { player, distance, score: progress * 0.8 + openSpace * 0.45 - distance * 0.16 };
+      return {
+        player,
+        distance,
+        score: progress * 0.8 + openSpace * 0.45 - distance * 0.16 + (Math.random() - 0.5) * 70
+      };
     }).filter(candidate => candidate.distance > 65 && candidate.distance < 330)
       .sort((first, second) => second.score - first.score)[0]?.player || null;
   }
@@ -311,21 +397,24 @@ function registerGame() {
     const distance = Math.hypot(dx, dy) || 1;
     possession = null;
     intendedPassReceiver = receiver;
-    ball.vx = dx / distance * 7.5;
-    ball.vy = dy / distance * 7.5;
-    team.aiActionCooldown = 95;
+    ball.vx = dx / distance * (7.2 + Math.random() * 1.8);
+    ball.vy = dy / distance * (7.2 + Math.random() * 1.8);
+    team.aiActionCooldown = 48 + Math.random() * 40;
     announceAction(`${carrier.name} pasa a ${receiver.name}`);
   }
 
   function shootAtGoal(team, player) {
+    const goalAimY = goalTop + 22 + Math.random() * (goalBottom - goalTop - 44);
     const dx = (team.direction > 0 ? field.right + 35 : field.left - 35) - ball.x;
-    const dy = height / 2 - ball.y;
+    const dy = goalAimY - ball.y;
     const distance = Math.hypot(dx, dy) || 1;
+    const trailing = teams.find(otherTeam => otherTeam !== team).score > team.score;
+    const shotPower = 11.5 + Math.random() * 1.5 + (trailing ? 0.7 : 0);
     possession = null;
     intendedPassReceiver = null;
-    ball.vx = dx / distance * 10.5;
-    ball.vy = dy / distance * 10.5;
-    team.aiActionCooldown = 100;
+    ball.vx = dx / distance * shotPower;
+    ball.vy = dy / distance * shotPower;
+    team.aiActionCooldown = 55 + Math.random() * 45;
     announceAction(`${player.name} chuta a portería`);
   }
 
@@ -336,20 +425,80 @@ function registerGame() {
     const opponents = teams.find(otherTeam => otherTeam !== team).players.slice(1);
     const pressure = Math.min(...opponents.map(opponent => Math.hypot(opponent.x - player.x, opponent.y - player.y)));
     const goalDistance = team.direction > 0 ? field.right - ball.x : ball.x - field.left;
-    if (goalDistance < 285 && (team.aiActionCooldown === 0 || pressure < 58)) {
+    const style = team.cpuStyle || cpuStyles[0];
+    if (team.aiActionCooldown === 0 && goalDistance < 400 && Math.random() < Math.max(style.shotChance, 0.78)) {
       shootAtGoal(team, player);
       return;
     }
-    if (pressure < 48 || (team.aiActionCooldown === 0 && pressure < 105)) {
+    if (pressure < 54 || (team.aiActionCooldown === 0 && Math.random() < style.passChance)) {
       const receiver = choosePassTarget(team, player);
-      if (receiver) passBall(team, player, receiver);
-      else if (goalDistance < 245) shootAtGoal(team, player);
-      else team.aiActionCooldown = 45;
+      if (receiver && Math.random() < style.passChance) passBall(team, player, receiver);
+      else       if (goalDistance < 450 && Math.random() < Math.max(style.shotChance, 0.72)) shootAtGoal(team, player);
+      else team.aiActionCooldown = 24 + Math.random() * 30;
     }
   }
 
+  function beginPenalties() {
+    gameState = 'penalties';
+    penaltyScores = [[], []];
+    penaltyFirstTeam = Math.random() < 0.5 ? 0 : 1;
+    penaltyTeamIndex = penaltyFirstTeam;
+    penaltyTimer = 48;
+    penaltyMessage = '¡Empate! Almudena prepara la tanda de penaltis';
+    setGameState('penalties');
+  }
+
+  function updatePenalties(delta) {
+    penaltyTimer -= delta;
+    if (penaltyTimer > 0 || penaltyWinner !== -1) return;
+
+    const teamIndex = penaltyTeamIndex;
+    const team = teams[teamIndex];
+    const shotIndex = penaltyScores[teamIndex].length;
+    const shooter = team.players[1 + (shotIndex % (team.players.length - 1))];
+    const keeper = teams[1 - teamIndex].players[0];
+    const scoreChance = 0.68 + Math.random() * 0.18;
+    const scored = Math.random() < scoreChance;
+    penaltyScores[teamIndex].push(scored);
+    penaltyMessage = scored
+      ? `${shooter.name} marca... ¡GOOOL! ⚽`
+      : `${keeper.name} para el penalti... ¡PARADÓN! 🧤`;
+    announceAction(`Almudena: ${penaltyMessage}`);
+
+    if (teamIndex === penaltyFirstTeam) {
+      penaltyTeamIndex = 1 - penaltyFirstTeam;
+    } else {
+      penaltyTeamIndex = penaltyFirstTeam;
+      const firstScore = penaltyScores[0].filter(Boolean).length;
+      const secondScore = penaltyScores[1].filter(Boolean).length;
+      const roundsCompleted = penaltyScores[0].length;
+      const suddenDeath = roundsCompleted > 5;
+      const suddenDeathDecided = suddenDeath &&
+        penaltyScores[0][roundsCompleted - 1] !== penaltyScores[1][roundsCompleted - 1];
+      if (roundsCompleted >= 5 && (firstScore !== secondScore || suddenDeathDecided)) {
+        penaltyWinner = suddenDeathDecided
+          ? penaltyScores[0][roundsCompleted - 1] ? 0 : 1
+          : firstScore > secondScore ? 0 : 1;
+        if (suddenDeathDecided) {
+          penaltyMessage = `¡Muerte súbita! Gana ${teams[penaltyWinner].name}`;
+        }
+        setGameState('gameOver');
+      }
+    }
+    penaltyTimer = 58;
+  }
+
   function update(delta) {
+    if (gameState === 'penalties') {
+      updatePenalties(delta);
+      return;
+    }
     if (gameState !== 'playing') return;
+    if (gameMode === 'cpu') {
+      cpuRoundRemaining -= delta / 60;
+      if (cpuRoundRemaining <= 0) chooseCpuStyles();
+      teams.forEach(team => moveCpuGoalkeeper(team, delta));
+    }
     if (gameMode === 'humans') {
       movePlayer(teams[0].players[teams[0].controlledIndex], 'KeyW', 'KeyS', 'KeyA', 'KeyD', delta);
       movePlayer(teams[1].players[teams[1].controlledIndex], 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', delta);
@@ -412,14 +561,37 @@ function registerGame() {
       ? 1
       : ball.x > field.right + 10 && ball.y > goalTop && ball.y < goalBottom ? 0 : -1;
     if (scored !== -1) {
-      teams[scored].score += 1;
-      goalFlash = 75;
-      if (teams[scored].score >= winningScore) setGameState('gameOver');
-      else resetPositions();
+      if (gameMode === 'cpu' && !cpuGoldenGoal && teams[scored].score >= cpuScoreLimit) {
+        announceAction(`Almudena: ¡Parada! El reto espera el empate a ${cpuScoreLimit}-${cpuScoreLimit}`);
+        resetPositions(1 - scored);
+      } else {
+        teams[scored].score += 1;
+        goalFlash = 75;
+        goalScorer = scored;
+        goalCelebration = 105;
+        if (gameMode === 'humans' && teams[scored].score >= winningScore) {
+          setGameState('gameOver');
+        } else if (gameMode === 'cpu' && cpuGoldenGoal) {
+          matchWinner = scored;
+          setGameState('gameOver');
+        } else if (gameMode === 'cpu' &&
+          teams[0].score >= cpuScoreLimit && teams[1].score >= cpuScoreLimit) {
+          cpuGoldenGoal = true;
+          announceAction('Almudena: ¡4-4! ¡GOL DE ORO, el siguiente decide! ⚽');
+          setGameState('playing');
+          resetPositions(1 - scored);
+        } else {
+          resetPositions(gameMode === 'cpu' ? 1 - scored : null);
+        }
+      }
     }
     remainingTime = Math.max(0, remainingTime - delta / 60);
-    if (remainingTime === 0 && gameState === 'playing') setGameState('gameOver');
+    if (remainingTime === 0 && gameState === 'playing') {
+      if (gameMode === 'cpu' && teams[0].score === teams[1].score) beginPenalties();
+      else setGameState('gameOver');
+    }
     goalFlash = Math.max(0, goalFlash - delta);
+    goalCelebration = Math.max(0, goalCelebration - delta);
     actionTimer = Math.max(0, actionTimer - delta);
     if (actionTimer === 0) actionMessage = '';
   }
@@ -523,8 +695,11 @@ function registerGame() {
   }
 
   function drawPlayer(player) {
+    const bounce = goalCelebration > 0 && player.teamIndex === goalScorer
+      ? Math.sin((105 - goalCelebration) * 0.24 + player.index) * 3
+      : 0;
     ctx.save();
-    ctx.translate(player.x, player.y);
+    ctx.translate(player.x, player.y - bounce);
     if (gameMode === 'humans' && gameState === 'playing' &&
         teams.some(team => team.players[team.controlledIndex] === player)) {
       ctx.strokeStyle = '#ffe66d';
@@ -533,6 +708,8 @@ function registerGame() {
       ctx.ellipse(0, 9, 20, 15, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
+    ctx.save();
+    ctx.scale(1.2, 1.2);
     ctx.fillStyle = 'rgba(5,24,52,0.38)';
     ctx.beginPath();
     ctx.ellipse(2, 17, 12, 5, 0, 0, Math.PI * 2);
@@ -598,30 +775,81 @@ function registerGame() {
     ctx.stroke();
 
     const skin = ['#d99b72', '#f0bc91', '#9c6245', '#c68b61'][player.index % 4];
+    const hair = ['#35271f', '#754624', '#211d29', '#b57b35', '#51352d', '#302b24', '#8a5132'][player.index % 7];
+    const mood = goalCelebration > 0
+      ? player.teamIndex === goalScorer ? 'happy' : 'sad'
+      : 'ready';
     ctx.fillStyle = skin;
     ctx.beginPath();
-    ctx.roundRect(-2, -11, 4, 5, 2);
+    ctx.arc(-5.6, -13.6, 2, 0, Math.PI * 2);
+    ctx.arc(5.6, -13.6, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#392b2b';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.roundRect(-2.7, -11.2, 5.4, 5.6, 2.4);
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(0, -14, 6, 0, Math.PI * 2);
+    ctx.arc(0, -14, 6.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = ['#35271f', '#754624', '#211d29', '#b57b35'][player.index % 4];
+    ctx.strokeStyle = '#392b2b';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = hair;
     ctx.beginPath();
-    ctx.arc(0, -16, 5.7, Math.PI, Math.PI * 2);
-    ctx.lineTo(5, -14);
-    ctx.quadraticCurveTo(0, -17, -5, -14);
+    ctx.arc(0, -15.7, 6.3, Math.PI, Math.PI * 2);
+    ctx.quadraticCurveTo(6, -14.5, 3.4, -14.2);
+    ctx.lineTo(1.7, -16.3);
+    ctx.lineTo(-0.2, -14.3);
+    ctx.lineTo(-2.2, -16.2);
+    ctx.quadraticCurveTo(-4.3, -14.2, -6.1, -14.7);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#30251f';
+    ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(2.7, -14, 0.8, 0, Math.PI * 2);
+    ctx.ellipse(-2.2, -14, 1.35, mood === 'happy' ? 0.65 : 1.25, 0, 0, Math.PI * 2);
+    ctx.ellipse(2.2, -14, 1.35, mood === 'happy' ? 0.65 : 1.25, 0, 0, Math.PI * 2);
     ctx.fill();
+    if (mood !== 'happy') {
+      ctx.fillStyle = '#30251f';
+      ctx.beginPath();
+      ctx.arc(-2, -13.9, 0.65, 0, Math.PI * 2);
+      ctx.arc(2.4, -13.9, 0.65, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#392b2b';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    if (mood === 'sad') {
+      ctx.moveTo(-3.2, -15.7); ctx.lineTo(-1.3, -15.2);
+      ctx.moveTo(1.3, -15.2); ctx.lineTo(3.2, -15.7);
+      ctx.moveTo(-2.2, -10.7); ctx.quadraticCurveTo(0, -12.4, 2.2, -10.7);
+    } else if (mood === 'happy') {
+      ctx.moveTo(-3.4, -16.1); ctx.quadraticCurveTo(-2.2, -17.2, -1, -16.1);
+      ctx.moveTo(1, -16.1); ctx.quadraticCurveTo(2.2, -17.2, 3.4, -16.1);
+      ctx.moveTo(-3, -11.4); ctx.quadraticCurveTo(0, -8.7, 3, -11.4);
+    } else {
+      ctx.moveTo(-3.1, -15.7); ctx.lineTo(-1.3, -15.5);
+      ctx.moveTo(1.3, -15.5); ctx.lineTo(3.1, -15.7);
+      ctx.moveTo(-2.2, -11.2); ctx.quadraticCurveTo(0, -10.1, 2.2, -11.2);
+    }
+    ctx.stroke();
+    if (mood === 'happy') {
+      ctx.fillStyle = 'rgba(255,111,125,0.65)';
+      ctx.beginPath();
+      ctx.arc(-4.1, -12.2, 1.25, 0, Math.PI * 2);
+      ctx.arc(4.1, -12.2, 1.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.fillStyle = player.ink;
     ctx.font = 'bold 9px Arial';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(String(player.index + 1), 0, 0);
+    ctx.restore();
     ctx.restore();
 
     const labelY = Math.min(player.y + 28, field.bottom + 11);
@@ -762,8 +990,8 @@ function registerGame() {
     ctx.font = '900 38px Arial';
     ctx.fillText('FÚTBOL 7', width / 2, 153);
     ctx.fillStyle = '#d8eaff';
-    ctx.font = '16px Arial';
-    ctx.fillText('Equipos aleatorios · partido a 5 goles o 3 minutos', width / 2, 205);
+    ctx.font = '13px Arial';
+    ctx.fillText('CPU: 5 min · 4-4: gol de oro · empate: penaltis | 2 jugadores: 3 min/5 goles', width / 2, 205);
 
     ctx.fillStyle = '#1768ad';
     ctx.beginPath();
@@ -781,7 +1009,7 @@ function registerGame() {
     ctx.font = 'bold 16px Arial';
     ctx.fillText('CPU 1 vs CPU 2', 522, 274);
     ctx.font = '12px Arial';
-    ctx.fillText('Partido automático', 522, 296);
+    ctx.fillText('5 min · penaltis si empatan', 522, 296);
     ctx.fillStyle = '#a9cefa';
     ctx.font = 'bold 14px Arial';
     ctx.fillText('Espacio: dos jugadores  ·  Tecla 2: CPU contra CPU', width / 2, 358);
@@ -815,6 +1043,98 @@ function registerGame() {
     ctx.restore();
   }
 
+  function drawGoalCelebration() {
+    if (goalScorer === null || !teams[goalScorer]) return;
+    const progress = 1 - goalCelebration / 105;
+    const pulse = 1 + Math.sin(progress * Math.PI * 7) * 0.045;
+    const alpha = Math.min(1, goalCelebration / 18);
+    const team = teams[goalScorer];
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(width / 2, 104);
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = '#fff5ad';
+    ctx.strokeStyle = '#20334c';
+    ctx.lineWidth = 5;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let point = 0; point < 20; point += 1) {
+      const angle = point * Math.PI / 10 - Math.PI / 2;
+      const radius = point % 2 === 0 ? 53 : 42;
+      const x = Math.cos(angle) * radius;
+      const y = Math.sin(angle) * radius * 0.62;
+      if (point === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = team.color === '#f5f9ff' ? '#174477' : '#103f7c';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '900 23px Arial';
+    ctx.fillText('¡GOOOL!', -9, 0);
+    ctx.font = '21px Arial';
+    ctx.fillText('⚽', 64, 1);
+    ctx.font = '16px Arial';
+    ctx.fillText('✨', -82, -4);
+    ctx.fillText('🎉', 91, -21);
+    ctx.restore();
+  }
+
+  function drawPenalties() {
+    const scored = penaltyScores.map(shots => shots.filter(Boolean).length);
+    const round = Math.max(penaltyScores[0].length, penaltyScores[1].length);
+    ctx.save();
+    ctx.fillStyle = 'rgba(5,15,34,0.84)';
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = 'rgba(12,37,62,0.98)';
+    ctx.beginPath();
+    ctx.roundRect(120, 72, 560, 356, 24);
+    ctx.fill();
+    ctx.strokeStyle = '#ffe66d';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffe66d';
+    ctx.font = '900 35px Arial';
+    ctx.fillText('¡TANDA DE PENALTIS!', width / 2, 119);
+    ctx.fillStyle = '#eff6ff';
+    ctx.font = '17px Arial';
+    ctx.fillText('La profe Almudena vigila la línea... 👩‍🏫', width / 2, 158);
+    ctx.fillStyle = teams[0].color;
+    ctx.font = 'bold 19px Arial';
+    ctx.fillText(`${teams[0].name}: ${scored[0]}`, 280, 210);
+    ctx.fillStyle = teams[1].color;
+    ctx.fillText(`${teams[1].name}: ${scored[1]}`, 520, 210);
+    ctx.fillStyle = '#d7e8f7';
+    ctx.font = 'bold 14px Arial';
+    ctx.fillText(round < 5 ? `RONDA ${Math.min(round + 1, 5)} DE 5` : '¡MUERTE SÚBITA!', width / 2, 249);
+
+    penaltyScores.forEach((shots, teamIndex) => {
+      const startX = teamIndex === 0 ? 190 : 430;
+      shots.slice(0, 5).forEach((didScore, shotIndex) => {
+        const x = startX + shotIndex * 38;
+        ctx.fillStyle = didScore ? '#62e28b' : '#ff7485';
+        ctx.beginPath();
+        ctx.arc(x, 281, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#102b43';
+        ctx.font = 'bold 15px Arial';
+        ctx.fillText(didScore ? '✓' : '×', x, 281);
+      });
+    });
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 18px Arial';
+    ctx.fillText(penaltyMessage || '¡Todo el mundo aguanta la respiración! 😮', width / 2, 335);
+    ctx.fillStyle = '#b7d7fa';
+    ctx.font = '14px Arial';
+    ctx.fillText(`Turno de ${teams[penaltyTeamIndex].name} · ¡Vamos, ${teams[penaltyTeamIndex].players[1 + (penaltyScores[penaltyTeamIndex].length % 6)].name}!`, width / 2, 373);
+    ctx.restore();
+  }
+
   function draw() {
     drawField();
     teams.forEach(team => team.players.forEach(drawPlayer));
@@ -828,16 +1148,31 @@ function registerGame() {
       ctx.fillRect(field.left, field.top, field.right - field.left, field.bottom - field.top);
       ctx.restore();
     }
+    if (goalCelebration > 0 && gameState === 'playing') drawGoalCelebration();
     if (gameState === 'intro') {
       drawIntro();
     } else if (gameState === 'gameOver') {
-      const winner = teams[0].score === teams[1].score
-        ? '¡EMPATE!'
-        : teams[0].score > teams[1].score ? '¡GANA EQUIPO BLANCO!' : '¡GANA EQUIPO AZUL!';
-      const color = teams[0].score === teams[1].score
-        ? '#ffffff'
-        : teams[0].score > teams[1].score ? teams[0].color : teams[1].color;
-      drawOverlay(winner, [`Marcador final: ${teams[0].score} - ${teams[1].score}`, `Tiempo: ${formatTime(remainingTime)} · R para repetir`], color);
+      const winner = matchWinner !== -1
+        ? `¡GOL DE ORO! GANA ${matchWinner === 0 ? 'EQUIPO BLANCO' : 'EQUIPO AZUL'}`
+        : penaltyWinner !== -1
+        ? `¡GANA ${penaltyWinner === 0 ? 'EQUIPO BLANCO' : 'EQUIPO AZUL'}!`
+        : teams[0].score === teams[1].score
+          ? '¡EMPATE!'
+          : teams[0].score > teams[1].score ? '¡GANA EQUIPO BLANCO!' : '¡GANA EQUIPO AZUL!';
+      const color = matchWinner !== -1
+        ? teams[matchWinner].color
+        : penaltyWinner !== -1
+        ? teams[penaltyWinner].color
+        : teams[0].score === teams[1].score
+          ? '#ffffff'
+          : teams[0].score > teams[1].score ? teams[0].color : teams[1].color;
+      const penaltyResult = penaltyWinner === -1 ? [] : [
+        `Penaltis: ${penaltyScores[0].filter(Boolean).length} - ${penaltyScores[1].filter(Boolean).length}`
+      ];
+      drawOverlay(winner, [`Marcador final: ${teams[0].score} - ${teams[1].score}`, ...penaltyResult, `Tiempo: ${formatTime(remainingTime)} · R para repetir`], color);
+      if (goalCelebration > 0) drawGoalCelebration();
+    } else if (gameState === 'penalties') {
+      drawPenalties();
     } else {
       if (actionMessage) {
         ctx.save();
@@ -849,7 +1184,7 @@ function registerGame() {
         ctx.font = 'bold 11px Arial';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(actionMessage, width / 2, 461);
+        ctx.fillText(cpuGoldenGoal ? '¡GOL DE ORO! El siguiente decide ⚽' : actionMessage, width / 2, 461);
         ctx.restore();
       }
       ctx.save();
@@ -909,7 +1244,8 @@ function registerGame() {
   }
 
   function loop(timestamp = 0) {
-    const delta = Math.min((timestamp - lastTime) / 16.67 || 1, 2);
+    const elapsed = Math.max(0, timestamp - lastTime);
+    const delta = Math.min(elapsed / 16.67 || 1, 2);
     lastTime = timestamp;
     update(delta);
     draw();

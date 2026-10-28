@@ -112,6 +112,7 @@ test.describe('Bruno y Vega Games', () => {
     await canvas.focus();
     await page.keyboard.press('2');
     await expect(canvas).toHaveAttribute('aria-label', /CPU 1 contra CPU 2/);
+    await expect(canvas).toHaveAttribute('aria-label', /5 minutos, máximo 4 goles;.*tanda de penaltis/);
     await page.waitForTimeout(100);
     expect(pageErrors).toEqual([]);
   });

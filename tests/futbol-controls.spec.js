@@ -81,3 +81,32 @@ test('Ctrl leaves CPU mode unchanged and cleanup removes its handlers', async ({
   });
   expect(prevented).toBe(false);
 });
+
+test('CPU plays the full five-minute match and resolves its ending', async ({ page }) => {
+  await key(page, 'Digit2');
+  await expect(page.locator('canvas')).toHaveAttribute('aria-label', /5 minutos.*tanda de penaltis/);
+
+  const finalLabel = await page.evaluate(() => {
+    const context = document.querySelector('canvas').getContext('2d');
+    const noOp = () => {};
+    for (const method of [
+      'arc', 'beginPath', 'clearRect', 'closePath', 'ellipse', 'fill', 'fillRect',
+      'fillText', 'lineTo', 'moveTo', 'quadraticCurveTo', 'restore', 'roundRect',
+      'save', 'stroke', 'strokeRect', 'strokeText', 'translate'
+    ]) context[method] = noOp;
+    context.createLinearGradient = context.createRadialGradient = () => ({ addColorStop: noOp });
+    context.measureText = () => ({ width: 10 });
+
+    let timestamp = 0;
+    for (let frameIndex = 0; frameIndex < 12000 && window.nextFrame; frameIndex += 1) {
+      window.positions = [];
+      const callback = window.nextFrame;
+      window.nextFrame = null;
+      timestamp += 33.34;
+      callback(timestamp);
+    }
+    return document.querySelector('canvas').getAttribute('aria-label');
+  });
+
+  expect(finalLabel).toMatch(/Partido terminado|Tanda de penaltis/);
+});
