@@ -41,6 +41,32 @@ function registerGame() {
   let matchWinner = -1;
   let cpuGoldenGoal = false;
   let lastTime = 0;
+  let paused = false;
+  let finishedAt = 0;
+  const FONT = '"Fredoka","Trebuchet MS","Segoe UI",system-ui,sans-serif';
+  const font = (size, weight = 700) => `${weight} ${size}px ${FONT}`;
+  // Zonas de clic compartidas entre el dibujo y los manejadores de puntero.
+  const introButtons = {
+    humans: { x: 150, y: 240, width: 240, height: 72 },
+    cpu: { x: 410, y: 240, width: 240, height: 72 }
+  };
+  const pauseButtons = {
+    resume: { x: 250, y: 236, width: 300, height: 46 },
+    restart: { x: 250, y: 294, width: 300, height: 46 }
+  };
+
+  // Sonidos opcionales: respetan el silencio global del motor si está disponible.
+  function sfx(name) {
+    try {
+      if (window.GameKit && GameKit.sound && !GameKit.sound.muted) GameKit.sound.play(name);
+    } catch (error) { /* sin audio */ }
+  }
+
+  function unlockAudio() {
+    try {
+      if (window.GameKit && GameKit.sound && !GameKit.sound.muted) GameKit.sound.unlock();
+    } catch (error) { /* sin audio */ }
+  }
 
   canvas.width = width;
   canvas.height = height;
@@ -154,6 +180,15 @@ function registerGame() {
 
   function setGameState(state) {
     gameState = state;
+    paused = false;
+    if (state === 'gameOver') {
+      finishedAt = lastTime;
+      sfx('win');
+    }
+    updateLabel();
+  }
+
+  function updateLabel() {
     const penaltyWinnerDescription = matchWinner !== -1
       ? `Gana ${teams[matchWinner].name} con gol de oro. Partido terminado: pulsa R o toca el campo para repetir.`
       : penaltyWinner === -1
@@ -165,7 +200,16 @@ function registerGame() {
       penalties: `Tanda de penaltis entre ${teams[0].name} y ${teams[1].name}. Almudena arbitra. Marcador ${teams[0].score} - ${teams[1].score}.`,
       gameOver: penaltyWinnerDescription
     };
-    canvas.setAttribute('aria-label', `${labels[state]} ${rosterDescription}. Árbitra: Almudena, de negro.`);
+    const pauseNote = paused ? 'Partido en pausa: pulsa P o Escape para continuar. ' : '';
+    canvas.setAttribute('aria-label', `${pauseNote}${labels[gameState]} ${rosterDescription}. Árbitra: Almudena, de negro.`);
+  }
+
+  function setPaused(value) {
+    if (value === paused) return;
+    if (value && gameState !== 'playing' && gameState !== 'penalties') return;
+    paused = value;
+    keys.clear();
+    updateLabel();
   }
 
   function movePlayer(player, up, down, left, right, delta) {
@@ -198,6 +242,7 @@ function registerGame() {
     ball.vx = (aimX / aimLength) * 9.5;
     ball.vy = (aimY / aimLength) * 9.5;
     player.kickCooldown = 12;
+    sfx('pop');
   }
 
   function closestPlayerToBall(team) {
@@ -415,6 +460,7 @@ function registerGame() {
     ball.vx = dx / distance * shotPower;
     ball.vy = dy / distance * shotPower;
     team.aiActionCooldown = 55 + Math.random() * 45;
+    sfx('whoosh');
     announceAction(`${player.name} chuta a portería`);
   }
 
@@ -463,6 +509,7 @@ function registerGame() {
     penaltyMessage = scored
       ? `${shooter.name} marca... ¡GOOOL! ⚽`
       : `${keeper.name} para el penalti... ¡PARADÓN! 🧤`;
+    sfx(scored ? 'good' : 'pop');
     announceAction(`Almudena: ${penaltyMessage}`);
 
     if (teamIndex === penaltyFirstTeam) {
@@ -489,6 +536,7 @@ function registerGame() {
   }
 
   function update(delta) {
+    if (paused) return;
     if (gameState === 'penalties') {
       updatePenalties(delta);
       return;
@@ -569,6 +617,7 @@ function registerGame() {
         goalFlash = 75;
         goalScorer = scored;
         goalCelebration = 105;
+        sfx('great');
         if (gameMode === 'humans' && teams[scored].score >= winningScore) {
           setGameState('gameOver');
         } else if (gameMode === 'cpu' && cpuGoldenGoal) {
@@ -845,22 +894,23 @@ function registerGame() {
     }
 
     ctx.fillStyle = player.ink;
-    ctx.font = 'bold 9px Arial';
+    ctx.font = font(10, 700);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(String(player.index + 1), 0, 0);
     ctx.restore();
     ctx.restore();
 
+    // Nombre sobre el campo: único texto menor de 18 px (hay 14 a la vez y cada uno cubre poco campo).
     const labelY = Math.min(player.y + 28, field.bottom + 11);
     ctx.save();
-    ctx.font = 'bold 10px Arial';
+    ctx.font = font(14, 600);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const labelWidth = ctx.measureText(player.name).width + 8;
+    const labelWidth = ctx.measureText(player.name).width + 10;
     ctx.fillStyle = 'rgba(7,31,20,0.78)';
     ctx.beginPath();
-    ctx.roundRect(player.x - labelWidth / 2, labelY - 7, labelWidth, 14, 5);
+    ctx.roundRect(player.x - labelWidth / 2, labelY - 9, labelWidth, 18, 6);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.fillText(player.name, player.x, labelY);
@@ -886,7 +936,7 @@ function registerGame() {
     ctx.beginPath();
     ctx.arc(x, y - 13, 5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.font = 'bold 10px Arial';
+    ctx.font = font(14, 600);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 3;
@@ -937,33 +987,45 @@ function registerGame() {
 
   function drawScoreboard() {
     ctx.save();
-    ctx.fillStyle = 'rgba(8, 30, 58, 0.9)';
+    ctx.fillStyle = 'rgba(8, 30, 58, 0.92)';
     ctx.beginPath();
-    ctx.roundRect(287, 8, 226, 48, 12);
+    ctx.roundRect(236, 5, 328, 56, 14);
     ctx.fill();
-    ctx.fillStyle = teams[0].color;
-    ctx.font = 'bold 19px Arial';
-    ctx.textAlign = 'right';
+    ctx.strokeStyle = 'rgba(221,239,255,0.35)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(teams[0].score), 366, 24);
-    ctx.fillStyle = '#f5fff5';
-    ctx.font = 'bold 13px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('VS', 400, 24);
-    ctx.fillStyle = teams[1].color;
-    ctx.font = 'bold 19px Arial';
-    ctx.textAlign = 'left';
-    ctx.fillText(String(teams[1].score), 434, 24);
-    ctx.fillStyle = '#dcecff';
-    ctx.font = 'bold 12px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText(formatTime(remainingTime), 400, 44);
-    ctx.fillStyle = 'rgba(255,255,255,0.82)';
-    ctx.font = 'bold 12px Arial';
-    ctx.textAlign = 'left';
-    ctx.fillText('J1', 18, 38);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = font(18, 700);
     ctx.textAlign = 'right';
-    ctx.fillText('J2', 782, 38);
+    ctx.fillText('BLANCOS', 346, 24);
+    ctx.fillStyle = '#8fc5ff';
+    ctx.textAlign = 'left';
+    ctx.fillText('AZULES', 454, 24);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = font(30, 700);
+    ctx.textAlign = 'center';
+    ctx.fillText(String(teams[0].score), 372, 25);
+    ctx.fillText('-', 400, 24);
+    ctx.fillText(String(teams[1].score), 428, 25);
+    ctx.fillStyle = '#ffe66d';
+    ctx.font = font(20, 600);
+    ctx.fillText(formatTime(remainingTime), 400, 48);
+
+    const labels = gameMode === 'cpu'
+      ? ['CPU 1', 'CPU 2']
+      : ['J1 · WASD + F', 'J2 · Flechas + Intro'];
+    ctx.font = font(18, 600);
+    [[14, 'left', 24, labels[0]], [786, 'right', 776, labels[1]]].forEach(([edge, align, textX, label]) => {
+      const labelWidth = Math.min(210, ctx.measureText(label).width + 20);
+      ctx.fillStyle = 'rgba(8, 30, 58, 0.82)';
+      ctx.beginPath();
+      ctx.roundRect(align === 'left' ? edge : edge - labelWidth, 8, labelWidth, 30, 10);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = align;
+      ctx.fillText(label, textX, 23, 190);
+    });
     ctx.restore();
   }
 
@@ -973,13 +1035,32 @@ function registerGame() {
     return `${minutes}:${remainder}`;
   }
 
+  function panelButton(rect, title, subtitle, fill) {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.roundRect(rect.x, rect.y, rect.width, rect.height, 14);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = font(20, 700);
+    ctx.fillText(title, rect.x + rect.width / 2, rect.y + (subtitle ? 26 : rect.height / 2), rect.width - 16);
+    if (subtitle) {
+      ctx.font = font(18, 500);
+      ctx.fillText(subtitle, rect.x + rect.width / 2, rect.y + 52, rect.width - 16);
+    }
+  }
+
   function drawIntro() {
     ctx.save();
     ctx.fillStyle = 'rgba(8,24,42,0.78)';
     ctx.fillRect(0, 0, width, height);
     ctx.fillStyle = 'rgba(12,37,62,0.97)';
     ctx.beginPath();
-    ctx.roundRect(130, 105, 540, 300, 22);
+    ctx.roundRect(120, 84, 560, 340, 22);
     ctx.fill();
     ctx.strokeStyle = 'rgba(221,239,255,0.4)';
     ctx.lineWidth = 1;
@@ -987,44 +1068,42 @@ function registerGame() {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 38px Arial';
-    ctx.fillText('FÚTBOL 7', width / 2, 153);
+    ctx.font = font(44, 700);
+    ctx.fillText('⚽ FÚTBOL 7', width / 2, 130);
     ctx.fillStyle = '#d8eaff';
-    ctx.font = '13px Arial';
-    ctx.fillText('CPU: 5 min · 4-4: gol de oro · empate: penaltis | 2 jugadores: 3 min/5 goles', width / 2, 205);
-
-    ctx.fillStyle = '#1768ad';
-    ctx.beginPath();
-    ctx.roundRect(165, 250, 225, 66, 12);
-    ctx.fill();
-    ctx.fillStyle = '#2c8750';
-    ctx.beginPath();
-    ctx.roundRect(410, 250, 225, 66, 12);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 16px Arial';
-    ctx.fillText('JUGAMOS NOSOTROS', 277, 274);
-    ctx.font = '12px Arial';
-    ctx.fillText('WASD + F  ·  Flechas + Enter', 277, 296);
-    ctx.font = 'bold 16px Arial';
-    ctx.fillText('CPU 1 vs CPU 2', 522, 274);
-    ctx.font = '12px Arial';
-    ctx.fillText('5 min · penaltis si empatan', 522, 296);
+    ctx.font = font(18, 500);
+    ctx.fillText('Dos jugadores: 3 minutos o 5 goles', width / 2, 180, 520);
+    ctx.fillText('CPU: 5 minutos · 4-4 gol de oro · empate: penaltis', width / 2, 206, 520);
+    panelButton(introButtons.humans, 'DOS JUGADORES', 'Espacio o clic', '#1768ad');
+    panelButton(introButtons.cpu, 'CPU 1 vs CPU 2', 'Tecla 2 o clic', '#2c8750');
     ctx.fillStyle = '#a9cefa';
-    ctx.font = 'bold 14px Arial';
-    ctx.fillText('Espacio: dos jugadores  ·  Tecla 2: CPU contra CPU', width / 2, 358);
-    ctx.font = '12px Arial';
-    ctx.fillText('Ctrl izq.: cambiar blanco · Ctrl der.: cambiar azul', width / 2, 382);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = font(18, 600);
+    ctx.fillText('J1 blancos: WASD + F · J2 azules: flechas + Intro', width / 2, 346, 520);
+    ctx.fillText('Ctrl izq./der.: cambiar de jugador · P: pausa', width / 2, 376, 520);
     ctx.restore();
   }
 
-  function drawOverlay(title, lines, accent = '#d7ff70') {
+  function drawConfetti() {
+    const age = Math.max(0, lastTime - finishedAt);
+    const colors = ['#ffd23f', '#ff6b6b', '#4ecdc4', '#6c8cff', '#ff9ff3', '#7bd88f'];
+    for (let i = 0; i < 40; i += 1) {
+      const x = 400 + Math.sin(i * 12.9898) * 380 + Math.sin(age / 380 + i) * 14;
+      const y = (i * 37 + age / 1000 * (70 + (i % 6) * 20)) % 540 - 20;
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.fillRect(x, y, 7, 11);
+    }
+  }
+
+  function drawOverlay(title, lines, accent = '#d7ff70', celebrate = false) {
     ctx.save();
     ctx.fillStyle = 'rgba(8,24,42,0.76)';
     ctx.fillRect(0, 0, width, height);
+    if (celebrate) drawConfetti();
     ctx.fillStyle = 'rgba(12,37,62,0.96)';
     ctx.beginPath();
-    ctx.roundRect(160, 112, 480, 276, 22);
+    ctx.roundRect(140, 100, 520, 300, 22);
     ctx.fill();
     ctx.strokeStyle = 'rgba(221,239,255,0.35)';
     ctx.lineWidth = 1;
@@ -1032,14 +1111,38 @@ function registerGame() {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = accent;
-    ctx.font = '900 42px Arial';
-    ctx.fillText(title, width / 2, 170);
+    ctx.font = font(38, 700);
+    ctx.fillText(title, width / 2, 160, 480);
     ctx.fillStyle = '#eff6ff';
-    ctx.font = '17px Arial';
-    lines.forEach((line, index) => ctx.fillText(line, width / 2, 226 + index * 30));
+    ctx.font = font(22, 500);
+    lines.forEach((line, index) => ctx.fillText(line, width / 2, 220 + index * 34, 480));
     ctx.fillStyle = '#8fc5ff';
-    ctx.font = 'bold 16px Arial';
-    ctx.fillText('PULSA R PARA REPETIR', width / 2, 348);
+    ctx.font = font(20, 700);
+    ctx.fillText('Pulsa R o haz clic para repetir', width / 2, 360, 480);
+    ctx.restore();
+  }
+
+  function drawPauseScreen() {
+    ctx.save();
+    ctx.fillStyle = 'rgba(8,24,42,0.82)';
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = 'rgba(12,37,62,0.97)';
+    ctx.beginPath();
+    ctx.roundRect(190, 120, 420, 244, 22);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(221,239,255,0.4)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = font(38, 700);
+    ctx.fillText('Partido en pausa', width / 2, 164, 380);
+    ctx.fillStyle = '#ffe66d';
+    ctx.font = font(22, 600);
+    ctx.fillText(`Blancos ${teams[0].score} - ${teams[1].score} Azules`, width / 2, 204, 380);
+    panelButton(pauseButtons.resume, 'Seguir · P o Esc', '', '#1768ad');
+    panelButton(pauseButtons.restart, 'Empezar de nuevo · R', '', '#2c8750');
     ctx.restore();
   }
 
@@ -1051,8 +1154,8 @@ function registerGame() {
     const team = teams[goalScorer];
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.translate(width / 2, 104);
-    ctx.scale(pulse, pulse);
+    ctx.translate(width / 2, 112);
+    ctx.scale(pulse * 1.3, pulse * 1.3);
     ctx.fillStyle = '#fff5ad';
     ctx.strokeStyle = '#20334c';
     ctx.lineWidth = 5;
@@ -1072,13 +1175,13 @@ function registerGame() {
     ctx.fillStyle = team.color === '#f5f9ff' ? '#174477' : '#103f7c';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 23px Arial';
+    ctx.font = font(24, 700);
     ctx.fillText('¡GOOOL!', -9, 0);
-    ctx.font = '21px Arial';
-    ctx.fillText('⚽', 64, 1);
-    ctx.font = '16px Arial';
-    ctx.fillText('✨', -82, -4);
-    ctx.fillText('🎉', 91, -21);
+    ctx.font = font(22, 400);
+    ctx.fillText('⚽', 66, 1);
+    ctx.font = font(20, 400);
+    ctx.fillText('✨', -84, -4);
+    ctx.fillText('🎉', 93, -21);
     ctx.restore();
   }
 
@@ -1098,19 +1201,19 @@ function registerGame() {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffe66d';
-    ctx.font = '900 35px Arial';
-    ctx.fillText('¡TANDA DE PENALTIS!', width / 2, 119);
+    ctx.font = font(36, 700);
+    ctx.fillText('¡TANDA DE PENALTIS!', width / 2, 118, 500);
     ctx.fillStyle = '#eff6ff';
-    ctx.font = '17px Arial';
-    ctx.fillText('La profe Almudena vigila la línea... 👩‍🏫', width / 2, 158);
+    ctx.font = font(18, 500);
+    ctx.fillText('La profe Almudena vigila la línea... 👩‍🏫', width / 2, 158, 500);
     ctx.fillStyle = teams[0].color;
-    ctx.font = 'bold 19px Arial';
-    ctx.fillText(`${teams[0].name}: ${scored[0]}`, 280, 210);
+    ctx.font = font(22, 700);
+    ctx.fillText(`${teams[0].name}: ${scored[0]}`, 270, 206, 220);
     ctx.fillStyle = teams[1].color;
-    ctx.fillText(`${teams[1].name}: ${scored[1]}`, 520, 210);
+    ctx.fillText(`${teams[1].name}: ${scored[1]}`, 530, 206, 220);
     ctx.fillStyle = '#d7e8f7';
-    ctx.font = 'bold 14px Arial';
-    ctx.fillText(round < 5 ? `RONDA ${Math.min(round + 1, 5)} DE 5` : '¡MUERTE SÚBITA!', width / 2, 249);
+    ctx.font = font(18, 700);
+    ctx.fillText(round < 5 ? `RONDA ${Math.min(round + 1, 5)} DE 5` : '¡MUERTE SÚBITA!', width / 2, 247);
 
     penaltyScores.forEach((shots, teamIndex) => {
       const startX = teamIndex === 0 ? 190 : 430;
@@ -1118,20 +1221,20 @@ function registerGame() {
         const x = startX + shotIndex * 38;
         ctx.fillStyle = didScore ? '#62e28b' : '#ff7485';
         ctx.beginPath();
-        ctx.arc(x, 281, 13, 0, Math.PI * 2);
+        ctx.arc(x, 285, 14, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#102b43';
-        ctx.font = 'bold 15px Arial';
-        ctx.fillText(didScore ? '✓' : '×', x, 281);
+        ctx.font = font(18, 700);
+        ctx.fillText(didScore ? '✓' : '×', x, 285);
       });
     });
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 18px Arial';
-    ctx.fillText(penaltyMessage || '¡Todo el mundo aguanta la respiración! 😮', width / 2, 335);
+    ctx.font = font(20, 700);
+    ctx.fillText(penaltyMessage || '¡Todo el mundo aguanta la respiración! 😮', width / 2, 342, 500);
     ctx.fillStyle = '#b7d7fa';
-    ctx.font = '14px Arial';
-    ctx.fillText(`Turno de ${teams[penaltyTeamIndex].name} · ¡Vamos, ${teams[penaltyTeamIndex].players[1 + (penaltyScores[penaltyTeamIndex].length % 6)].name}!`, width / 2, 373);
+    ctx.font = font(18, 500);
+    ctx.fillText(`Turno de ${teams[penaltyTeamIndex].name} · ¡Vamos, ${teams[penaltyTeamIndex].players[1 + (penaltyScores[penaltyTeamIndex].length % 6)].name}!`, width / 2, 384, 500);
     ctx.restore();
   }
 
@@ -1152,75 +1255,96 @@ function registerGame() {
     if (gameState === 'intro') {
       drawIntro();
     } else if (gameState === 'gameOver') {
-      const winner = matchWinner !== -1
-        ? `¡GOL DE ORO! GANA ${matchWinner === 0 ? 'EQUIPO BLANCO' : 'EQUIPO AZUL'}`
+      const winnerName = index => (index === 0 ? 'EQUIPO BLANCO' : 'EQUIPO AZUL');
+      const tied = matchWinner === -1 && penaltyWinner === -1 && teams[0].score === teams[1].score;
+      const winnerIndex = matchWinner !== -1
+        ? matchWinner
         : penaltyWinner !== -1
-        ? `¡GANA ${penaltyWinner === 0 ? 'EQUIPO BLANCO' : 'EQUIPO AZUL'}!`
-        : teams[0].score === teams[1].score
-          ? '¡EMPATE!'
-          : teams[0].score > teams[1].score ? '¡GANA EQUIPO BLANCO!' : '¡GANA EQUIPO AZUL!';
-      const color = matchWinner !== -1
-        ? teams[matchWinner].color
-        : penaltyWinner !== -1
-        ? teams[penaltyWinner].color
-        : teams[0].score === teams[1].score
-          ? '#ffffff'
-          : teams[0].score > teams[1].score ? teams[0].color : teams[1].color;
+          ? penaltyWinner
+          : teams[0].score > teams[1].score ? 0 : 1;
+      const title = matchWinner !== -1 ? '¡GOL DE ORO!' : tied ? '¡EMPATE!' : `¡GANA ${winnerName(winnerIndex)}!`;
+      const color = tied ? '#ffffff' : teams[winnerIndex].color;
+      const goldenLine = matchWinner !== -1 ? [`Gana ${winnerName(winnerIndex)}`] : [];
       const penaltyResult = penaltyWinner === -1 ? [] : [
         `Penaltis: ${penaltyScores[0].filter(Boolean).length} - ${penaltyScores[1].filter(Boolean).length}`
       ];
-      drawOverlay(winner, [`Marcador final: ${teams[0].score} - ${teams[1].score}`, ...penaltyResult, `Tiempo: ${formatTime(remainingTime)} · R para repetir`], color);
+      drawOverlay(title, [...goldenLine, `Marcador final: ${teams[0].score} - ${teams[1].score}`, ...penaltyResult, `Tiempo: ${formatTime(remainingTime)}`], color, !tied);
       if (goalCelebration > 0) drawGoalCelebration();
     } else if (gameState === 'penalties') {
       drawPenalties();
-    } else {
-      if (actionMessage) {
-        ctx.save();
-        ctx.fillStyle = 'rgba(8,30,58,0.82)';
-        ctx.beginPath();
-        ctx.roundRect(250, 451, 300, 20, 7);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 11px Arial';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(cpuGoldenGoal ? '¡GOL DE ORO! El siguiente decide ⚽' : actionMessage, width / 2, 461);
-        ctx.restore();
-      }
-      ctx.save();
-      ctx.fillStyle = 'rgba(8,30,58,0.78)';
-      ctx.beginPath();
-      ctx.roundRect(100, 475, 600, 20, 7);
-      ctx.fill();
-      ctx.fillStyle = '#edf6ff';
-      ctx.font = '10px Arial';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(gameMode === 'cpu' ? 'CPU 1 VS CPU 2  ·  PARTIDO AUTOMÁTICO' : 'BLANCOS: WASD + F + CTRL IZQ.   ·   AZULES: FLECHAS + ENTER + CTRL DER.', width / 2, 485);
-      ctx.restore();
     }
+    if (gameState === 'playing') drawBottomPill();
+    if (paused) drawPauseScreen();
+  }
+
+  function drawBottomPill() {
+    const message = actionMessage
+      ? (cpuGoldenGoal ? '¡GOL DE ORO! El siguiente decide ⚽' : actionMessage)
+      : gameMode === 'cpu'
+        ? 'CPU 1 vs CPU 2 · P: pausa'
+        : 'Ctrl izq./der.: cambiar de jugador · P: pausa';
+    ctx.save();
+    ctx.fillStyle = 'rgba(8,30,58,0.86)';
+    ctx.beginPath();
+    ctx.roundRect(120, 456, 560, 32, 12);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = font(18, 600);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(message, width / 2, 472, 530);
+    ctx.restore();
+  }
+
+  function restartMatch() {
+    keys.clear();
+    startMatch(gameMode);
+  }
+
+  function pointerPosition(event) {
+    const bounds = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - bounds.left) * width / bounds.width,
+      y: (event.clientY - bounds.top) * height / bounds.height
+    };
+  }
+
+  function insideButton(point, rect) {
+    return point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height;
   }
 
   function handleKeyDown(event) {
-    const controls = ['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'KeyR', 'ControlLeft', 'ControlRight'];
+    const controls = ['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'KeyR', 'KeyP', 'ControlLeft', 'ControlRight'];
     const isSpace = event.code === 'Space' || event.key === ' ';
     if (controls.includes(event.code) || isSpace) event.preventDefault();
     const code = event.code || (isSpace ? 'Space' : event.key);
     const wasPressed = keys.has(code);
+    unlockAudio();
+
+    if (paused) {
+      // En pausa solo responden P/Esc (seguir) y R (empezar de nuevo); no se acumulan teclas de juego.
+      if (!event.repeat && !wasPressed) {
+        if (code === 'KeyP' || code === 'Escape') setPaused(false);
+        else if (code === 'KeyR') restartMatch();
+      }
+      return;
+    }
     keys.add(code);
 
-    if (gameState === 'playing' && gameMode === 'humans' && (code === 'ControlLeft' || code === 'ControlRight')) {
+    if ((gameState === 'playing' || gameState === 'penalties') && (code === 'KeyP' || code === 'Escape')) {
+      if (!event.repeat && !wasPressed) setPaused(true);
+    } else if (gameState === 'playing' && gameMode === 'humans' && (code === 'ControlLeft' || code === 'ControlRight')) {
       if (!event.repeat && !wasPressed) switchPlayer(teams[code === 'ControlRight' ? 1 : 0]);
     } else if (gameState === 'intro' && (isSpace || code === 'Enter')) {
-      startMatch('humans');
+      if (!event.repeat) startMatch('humans');
     } else if (gameState === 'intro' && (code === 'Digit2' || event.key === '2')) {
-      startMatch('cpu');
+      if (!event.repeat) startMatch('cpu');
     } else if (gameState === 'playing' && gameMode === 'humans' && code === 'KeyF') {
       kickWithTeam(teams[0]);
     } else if (gameState === 'playing' && gameMode === 'humans' && code === 'Enter') {
       kickWithTeam(teams[1]);
     } else if (gameState === 'gameOver' && code === 'KeyR') {
-      startMatch(gameMode);
+      if (!event.repeat) startMatch(gameMode);
     }
   }
 
@@ -1230,14 +1354,21 @@ function registerGame() {
 
   function handleBlur() {
     keys.clear();
+    setPaused(true);
+  }
+
+  function handleVisibility() {
+    if (document.hidden) handleBlur();
   }
 
   function handlePointerDown(event) {
-    if (gameState === 'intro') {
-      const bounds = canvas.getBoundingClientRect();
-      const x = (event.clientX - bounds.left) * width / bounds.width;
-      const y = (event.clientY - bounds.top) * height / bounds.height;
-      startMatch(x >= 400 && x <= 635 && y >= 250 && y <= 316 ? 'cpu' : 'humans');
+    unlockAudio();
+    const point = pointerPosition(event);
+    if (paused) {
+      if (insideButton(point, pauseButtons.resume)) setPaused(false);
+      else if (insideButton(point, pauseButtons.restart)) restartMatch();
+    } else if (gameState === 'intro') {
+      startMatch(insideButton(point, introButtons.cpu) ? 'cpu' : 'humans');
     } else if (gameState === 'gameOver') {
       startMatch(gameMode);
     }
@@ -1255,6 +1386,7 @@ function registerGame() {
   window.addEventListener('keydown', handleKeyDown);
   window.addEventListener('keyup', handleKeyUp);
   window.addEventListener('blur', handleBlur);
+  document.addEventListener('visibilitychange', handleVisibility);
   canvas.addEventListener('pointerdown', handlePointerDown);
   randomizeTeams();
   setGameState('intro');
@@ -1266,8 +1398,10 @@ function registerGame() {
     window.removeEventListener('keydown', handleKeyDown);
     window.removeEventListener('keyup', handleKeyUp);
     window.removeEventListener('blur', handleBlur);
+    document.removeEventListener('visibilitychange', handleVisibility);
     canvas.removeEventListener('pointerdown', handlePointerDown);
     keys.clear();
+    animationFrame = null;
   };
 }
 

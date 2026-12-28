@@ -1,8 +1,9 @@
 {
   "name": "eljuegodebrunoyvega",
   "version": "1.0.0",
-  "description": "Una prueba de un juego para niños probando Claude y Github Copilot",
-  "main": "game-utils.js",
+  "description": "Colección de juegos web 2D para niños de 4 a 10 años (HTML5 Canvas, sin dependencias de ejecución), publicada en GitHub Pages",
+  "main": "index.html",
+  "private": true,
   "directories": {
     "test": "tests"
   },

@@ -1,603 +1,437 @@
-// Quiz de Conocimiento - Categorías y niveles
-function registerGame(){
-  const canvas = document.getElementById('gameCanvas');
-  if (!canvas) {
-    console.error("Canvas no encontrado para Quiz");
-    return function cleanup() {};
-  }
-  
-  // Asegurar que el canvas tiene el tamaño correcto
-  canvas.width = 800;
-  canvas.height = 500;
-  
-  const cleanup = [];
-  return initQuiz(canvas, cleanup);
-}
+// Quiz de conocimiento · 10 preguntas al azar de 8 categorías, para 7–10 años.
+// Elige la respuesta con 1–4, con las flechas + Enter o tocando la tarjeta. Tras cada respuesta aparece un dato curioso.
+window.registerGame = function () {
+  const K = GameKit, A = K.art;
+  const TOTAL = 10;
 
-function initQuiz(canvas, cleanupBag) {
-  const ctx = canvas.getContext('2d');
-  const ui = window.GameUI || null;
-  let state = 'categories'; // categories, playing, complete, gameover
-  let category = null;
-  let level = 1;
-  let maxLevel = 10;
-  let score = 0;
-  let currentQuestion = null;
-  let timeLeft = 20; // segundos para responder
-  let timer = null;
-  let options = [];
-  let letterHighlight = null;
-  let playerName = localStorage.getItem('playerName') || 'Jugador';
-  let high = +(localStorage.getItem('quizHigh') || 0);
-  let highName = localStorage.getItem('quizHighName') || '';
-  let animationFrame = null;
-  
-  // Base de datos de preguntas por categoría
-  const questions = {
+  const CATS = [
+    { id: 'animales', name: 'Animales', icon: '🐾', color: '#2f9e44', bg: 'forest' },
+    { id: 'planeta', name: 'Planeta y espacio', icon: '🪐', color: '#5f3dc4', bg: 'space' },
+    { id: 'cuerpo', name: 'Cuerpo humano', icon: '🧠', color: '#e03131', bg: 'candy' },
+    { id: 'geografia', name: 'Geografía de España', icon: '🗺️', color: '#e8590c', bg: 'desert' },
+    { id: 'mates', name: 'Mates', icon: '🔢', color: '#1971c2', bg: 'city' },
+    { id: 'lengua', name: 'Lengua', icon: '📖', color: '#c2255c', bg: 'paper' },
+    { id: 'historia', name: 'Historia', icon: '🏰', color: '#845ef7', bg: 'sunset' },
+    { id: 'deportes', name: 'Deportes', icon: '⚽', color: '#0b7285', bg: 'sky' }
+  ];
+
+  // [pregunta, respuesta correcta, incorrecta, incorrecta, incorrecta, dato curioso]
+  const RAW = {
     animales: [
-      { letter: 'A', question: '¿Qué animal terrestre es el más grande?', options: ['Elefante africano', 'Jirafa', 'Rinoceronte'], answer: 0, 
-        fact: 'El elefante africano puede pesar hasta 6 toneladas y medir 4 metros de altura.' },
-      { letter: 'B', question: '¿Qué animal puede volar y es el único mamífero que lo hace?', options: ['Ballena', 'Búho', 'Murciélago'], answer: 2,
-        fact: 'Los murciélagos representan el 20% de todas las especies de mamíferos.' },
-      { letter: 'C', question: '¿Qué animal tiene la mordida más fuerte?', options: ['Cocodrilo', 'León', 'Tiburón blanco'], answer: 0,
-        fact: 'La mordida del cocodrilo puede alcanzar una fuerza de 1.6 toneladas.' },
-      { letter: 'D', question: '¿Qué animal puede correr más rápido?', options: ['Delfín', 'Dromedario', 'Guepardo'], answer: 2,
-        fact: 'El guepardo puede alcanzar 110 km/h en carreras cortas.' },
-      { letter: 'E', question: '¿Qué animal puede vivir sin agua por más tiempo?', options: ['Escorpión', 'Rata canguro', 'Camello'], answer: 1,
-        fact: 'La rata canguro nunca bebe agua, obtiene toda su hidratación de las semillas que come.' },
-      { letter: 'F', question: '¿Qué animal es conocido por su gran memoria?', options: ['Foca', 'Elefante', 'Delfín'], answer: 1,
-        fact: 'Los elefantes pueden recordar rutas migratorias de cientos de kilómetros durante décadas.' },
-      { letter: 'G', question: '¿Qué animal tiene el cuello más largo?', options: ['Girafa', 'Avestruz', 'Cisne'], answer: 0,
-        fact: 'El cuello de una jirafa puede medir hasta 2.4 metros.' },
-      { letter: 'H', question: '¿Qué animal puede ver en casi 360 grados?', options: ['Halcón', 'Conejo', 'Libélula'], answer: 1,
-        fact: 'Los conejos tienen un campo de visión de casi 360° para detectar depredadores.' },
-      { letter: 'I', question: '¿Qué animal puede cambiar de color para camuflarse?', options: ['Iguana', 'Camaleón', 'Pulpo'], answer: 2,
-        fact: 'Los pulpos tienen células especializadas llamadas cromatóforos que les permiten cambiar de color en segundos.' },
-      { letter: 'J', question: '¿Qué animal es el más grande del mundo?', options: ['Jirafa', 'Elefante', 'Ballena azul'], answer: 2,
-        fact: 'La ballena azul puede pesar hasta 180 toneladas, equivalente a 33 elefantes.' },
-      { letter: 'K', question: '¿Qué animal es conocido por su capacidad de imitar sonidos humanos?', options: ['Loro', 'Perro', 'Gato'], answer: 0,
-        fact: 'Los loros tienen una lengua musculosa que les permite imitar sonidos con precisión.' },
-      { letter: 'L', question: '¿Qué animal tiene el corazón más grande?', options: ['Ballena azul', 'Elefante', 'Rinoceronte'], answer: 0,
-        fact: 'El corazón de una ballena azul puede pesar hasta 180 kg.' }
+      ['¿Qué animal es el más grande del planeta?', 'La ballena azul', 'El elefante africano', 'La jirafa', 'El tiburón ballena', 'Es el animal más grande que ha existido jamás.'],
+      ['¿Cuántas patas tiene una araña?', 'Ocho', 'Seis', 'Cuatro', 'Diez', 'Las arañas no son insectos: los insectos tienen seis patas.'],
+      ['¿Cuál es el único mamífero capaz de volar?', 'El murciélago', 'El búho', 'La mariposa', 'La gaviota', 'Los murciélagos duermen colgados boca abajo.'],
+      ['¿Qué insecto fabrica la miel?', 'La abeja', 'La hormiga', 'La mosca', 'El escarabajo', 'Para llenar un tarro de miel trabajan miles de abejas.'],
+      ['¿Cómo se llaman los bebés de la rana?', 'Renacuajos', 'Gazapos', 'Polluelos', 'Cachorros', 'Los renacuajos respiran por branquias y luego les salen patas.'],
+      ['¿Qué animal vive en la Antártida, en el Polo Sur?', 'El pingüino', 'El oso polar', 'La morsa', 'El reno', 'Los osos polares solo viven en el Polo Norte.'],
+      ['¿Cuál es el ave más grande del mundo?', 'El avestruz', 'El águila real', 'El flamenco', 'El pavo real', 'Corre a más de 60 km por hora y no puede volar.'],
+      ['¿Qué animal terrestre es el más veloz?', 'El guepardo', 'El león', 'El caballo', 'El lobo', 'Llega a unos 100 km/h, pero solo en carreras cortas.'],
+      ['¿Cuántos corazones tiene un pulpo?', 'Tres', 'Uno', 'Dos', 'Ocho', 'Además, su sangre es de color azul.'],
+      ['¿Qué animal del desierto guarda grasa en su joroba?', 'El camello', 'El caballo', 'La cebra', 'El oso', 'La joroba le sirve de reserva de energía, no de agua.'],
+      ['¿En qué animal se transforma una oruga?', 'En mariposa', 'En libélula', 'En abeja', 'En escarabajo', 'Se envuelve en una crisálida y sale convertida en mariposa.'],
+      ['¿Cuál de estos animales es un mamífero?', 'El delfín', 'El tiburón', 'El atún', 'El pulpo', 'Los delfines respiran aire y alimentan a sus crías con leche.'],
+      ['¿Cómo se llaman los animales que solo comen plantas?', 'Herbívoros', 'Carnívoros', 'Insectívoros', 'Omnívoros', 'Las vacas, los conejos y las jirafas son herbívoros.'],
+      ['¿Qué felino salvaje de orejas con pinceles vive en España?', 'El lince ibérico', 'El león', 'El tigre', 'El guepardo', 'Se alimenta sobre todo de conejos.']
     ],
-    insectos: [
-      { letter: 'A', question: '¿Qué insecto puede cargar 50 veces su peso?', options: ['Abeja', 'Hormiga', 'Escarabajo'], answer: 1,
-        fact: 'Algunas especies de hormigas pueden levantar hasta 50 veces su peso corporal.' },
-      { letter: 'B', question: '¿Qué insecto produce luz naturalmente?', options: ['Bicho bola', 'Luciérnaga', 'Abeja'], answer: 1,
-        fact: 'Las luciérnagas usan bioluminiscencia para atraer parejas.' },
-      { letter: 'C', question: '¿Qué insecto puede saltar 200 veces su longitud?', options: ['Cigarra', 'Pulga', 'Cucaracha'], answer: 1,
-        fact: 'Si los humanos saltaran como las pulgas, podrían saltar sobre un edificio de 30 pisos.' },
-      { letter: 'D', question: '¿Qué insecto tiene el vuelo más rápido?', options: ['Libélula', 'Mosca', 'Abeja'], answer: 0,
-        fact: 'Las libélulas pueden volar hasta 55 km/h y son uno de los cazadores más efectivos, con un 95% de éxito.' },
-      { letter: 'E', question: '¿Qué insecto vive en colonias con una reina?', options: ['Escarabajo', 'Hormiga', 'Mariposa'], answer: 1,
-        fact: 'Una colonia de hormigas puede tener millones de individuos, todos descendientes de una sola reina.' },
-      { letter: 'F', question: '¿Qué insecto puede estar congelado y revivir?', options: ['Mosca de la fruta', 'Avispa', 'Hormiga'], answer: 0,
-        fact: 'Algunas moscas de la fruta producen un anticongelante natural que les permite sobrevivir temperaturas bajo cero.' },
-      { letter: 'G', question: '¿Qué insecto forma grandes enjambres migratorios?', options: ['Langosta', 'Grillo', 'Avispa'], answer: 0,
-        fact: 'Un enjambre de langostas puede contener hasta 80 millones de individuos y consumir 200 toneladas de vegetación al día.' },
-      { letter: 'H', question: '¿Qué insecto tiene el ciclo vital más corto?', options: ['Hormiga', 'Mosca', 'Efímera'], answer: 2,
-        fact: 'Las efímeras adultas viven solo 24 horas y ni siquiera tienen boca para alimentarse.' },
-      { letter: 'I', question: '¿Qué insecto puede sobrevivir sin cabeza?', options: ['Cucaracha', 'Mosca', 'Araña'], answer: 0,
-        fact: 'Las cucarachas pueden vivir hasta una semana sin cabeza, hasta que mueren de deshidratación.' },
-      { letter: 'J', question: '¿Qué insecto es responsable de la polinización de muchas plantas?', options: ['Mosquito', 'Abeja', 'Hormiga'], answer: 1,
-        fact: 'Las abejas polinizan aproximadamente un tercio de todos los cultivos que consumimos.' },
-      { letter: 'K', question: '¿Qué insecto puede vivir hasta 50 años?', options: ['Termita reina', 'Abeja reina', 'Hormiga reina'], answer: 0,
-        fact: 'La termita reina puede vivir hasta 50 años, produciendo millones de huevos.' },
-      { letter: 'L', question: '¿Qué insecto tiene alas transparentes?', options: ['Mariposa de cristal', 'Libélula', 'Avispa'], answer: 0,
-        fact: 'La mariposa de cristal tiene alas casi invisibles, lo que la hace difícil de detectar.' }
+    planeta: [
+      ['¿Cuál es el planeta más grande del Sistema Solar?', 'Júpiter', 'Saturno', 'La Tierra', 'Neptuno', 'Dentro de Júpiter cabrían más de mil Tierras.'],
+      ['¿Qué planeta se conoce como «el planeta rojo»?', 'Marte', 'Venus', 'Mercurio', 'Urano', 'Su color rojizo se debe al óxido de hierro de su suelo.'],
+      ['¿Cuántos planetas tiene el Sistema Solar?', 'Ocho', 'Nueve', 'Siete', 'Diez', 'Plutón ahora se considera un planeta enano.'],
+      ['¿Alrededor de qué gira la Tierra?', 'El Sol', 'La Luna', 'Marte', 'Saturno', 'La Tierra tarda un año en dar una vuelta completa.'],
+      ['¿Qué planeta tiene anillos muy visibles?', 'Saturno', 'Marte', 'Venus', 'Mercurio', 'Sus anillos están hechos de hielo y rocas.'],
+      ['¿Cómo se llama el satélite natural de la Tierra?', 'La Luna', 'Fobos', 'Titán', 'Europa', 'La Luna siempre nos enseña la misma cara.'],
+      ['¿Qué planeta es el más cercano al Sol?', 'Mercurio', 'Venus', 'La Tierra', 'Marte', 'Un año en Mercurio dura solo 88 días terrestres.'],
+      ['¿Qué gas del aire necesitamos para respirar?', 'El oxígeno', 'El helio', 'El hidrógeno', 'El dióxido de carbono', 'Las plantas lo producen con ayuda de la luz del sol.'],
+      ['¿Cómo se llama el giro de la Tierra sobre sí misma, que causa el día y la noche?', 'Rotación', 'Traslación', 'Erosión', 'Evaporación', 'Da una vuelta completa en casi 24 horas.'],
+      ['¿Cuál es el océano más grande de la Tierra?', 'El Pacífico', 'El Atlántico', 'El Índico', 'El Ártico', 'Es más grande que todas las tierras juntas.'],
+      ['¿Cuánto tarda la luz del Sol en llegar a la Tierra?', 'Unos 8 minutos', 'Un segundo', 'Una hora', 'Un día entero', 'La luz es lo más rápido que existe.'],
+      ['¿Cómo se llama el agua cuando está en forma de gas?', 'Vapor de agua', 'Hielo', 'Rocío', 'Granizo', 'Cuando el vapor sube y se enfría, forma las nubes.'],
+      ['¿Qué fase de la Luna vemos cuando está toda iluminada?', 'Luna llena', 'Luna nueva', 'Cuarto creciente', 'Eclipse', 'La Luna completa todas sus fases cada 29 días y medio.']
     ],
-    dinosaurios: [
-      { letter: 'A', question: '¿Qué dinosaurio tenía placas óseas en la espalda?', options: ['Apatosaurus', 'Stegosaurus', 'Ankylosaurus'], answer: 1,
-        fact: 'El Stegosaurus tenía un cerebro del tamaño de una nuez, a pesar de pesar varias toneladas.' },
-      { letter: 'B', question: '¿Qué dinosaurio tenía cuernos y collar óseo?', options: ['Brachiosaurus', 'Triceratops', 'Brontosaurus'], answer: 1,
-        fact: 'El Triceratops usaba sus tres cuernos para defenderse de depredadores como el T-Rex.' },
-      { letter: 'C', question: '¿Qué dinosaurio carnívoro tenía brazos muy cortos?', options: ['Carnotaurus', 'Compsognathus', 'Tyrannosaurus Rex'], answer: 2,
-        fact: 'Los brazos del T-Rex solo medían 1 metro, muy pequeños en proporción a su cuerpo de 12 metros.' },
-      { letter: 'D', question: '¿Qué dinosaurio tenía una cresta en la cabeza?', options: ['Diplodocus', 'Parasaurolophus', 'Dilophosaurus'], answer: 1,
-        fact: 'La cresta hueca del Parasaurolophus podía usarse para hacer sonidos, como un instrumento musical.' },
-      { letter: 'E', question: '¿Qué dinosaurio podía volar?', options: ['Pterodáctilo', 'Estegosaurio', 'Elasmosaurio'], answer: 0,
-        fact: 'Técnicamente, los pterodáctilos no eran dinosaurios sino reptiles voladores llamados pterosaurios.' },
-      { letter: 'F', question: '¿Qué dinosaurio tenía un cuello extremadamente largo?', options: ['Triceratops', 'Braquiosaurio', 'Velociraptor'], answer: 1,
-        fact: 'El Braquiosaurio podía alcanzar las hojas a 13 metros de altura, como un edificio de 4 pisos.' },
-      { letter: 'G', question: '¿Qué dinosaurio tenía una armadura corporal?', options: ['Gallimimus', 'Ankylosaurus', 'Giganotosaurus'], answer: 1,
-        fact: 'El Ankylosaurus tenía incluso los párpados blindados y una maza ósea en la cola para defenderse.' },
-      { letter: 'H', question: '¿Qué dinosaurio era uno de los más pequeños?', options: ['Herrerasaurus', 'Hypsilophodon', 'Compsognathus'], answer: 2,
-        fact: 'El Compsognathus era del tamaño de un pollo, apenas 1 metro de largo y pesaba 3 kg.' },
-      { letter: 'I', question: '¿Qué dinosaurio es conocido por sus enormes garras?', options: ['Iguanodon', 'Deinonico', 'Velociraptor'], answer: 2,
-        fact: 'El Velociraptor era mucho más pequeño que en las películas, del tamaño de un pavo grande.' },
-      { letter: 'J', question: '¿Qué dinosaurio era el más grande?', options: ['Argentinosaurus', 'Diplodocus', 'Brachiosaurus'], answer: 0,
-        fact: 'El Argentinosaurus podía medir hasta 35 metros y pesar 90 toneladas, como 14 elefantes juntos.' },
-      { letter: 'K', question: '¿Qué dinosaurio tenía una cola en forma de maza?', options: ['Ankylosaurus', 'Triceratops', 'Stegosaurus'], answer: 0,
-        fact: 'El Ankylosaurus usaba su cola en forma de maza para defenderse de depredadores.' },
-      { letter: 'L', question: '¿Qué dinosaurio tenía dientes afilados como cuchillas?', options: ['Velociraptor', 'Tyrannosaurus Rex', 'Allosaurus'], answer: 2,
-        fact: 'El Allosaurus tenía dientes afilados que podían cortar carne con facilidad.' }
+    cuerpo: [
+      ['¿Cuántos huesos tiene el esqueleto de un adulto?', '206', '106', '306', '56', 'Los bebés nacen con más huesos, que luego se van uniendo.'],
+      ['¿Qué órgano bombea la sangre por todo el cuerpo?', 'El corazón', 'El estómago', 'Los pulmones', 'El hígado', 'Late unas 100.000 veces al día.'],
+      ['¿Con qué órganos respiramos?', 'Con los pulmones', 'Con los riñones', 'Con el estómago', 'Con el corazón', 'Respiramos más de 15.000 veces al día.'],
+      ['¿Cuántos sentidos tiene el ser humano?', 'Cinco', 'Tres', 'Cuatro', 'Seis', 'Son la vista, el oído, el olfato, el gusto y el tacto.'],
+      ['¿Cuántos dientes de leche tiene un niño?', '20', '32', '28', '10', 'Se van cayendo entre los 6 y los 12 años.'],
+      ['¿Qué parte del cuerpo controla lo que pensamos y hacemos?', 'El cerebro', 'El corazón', 'El estómago', 'El hígado', 'Está protegido dentro del cráneo.'],
+      ['¿Cuál es el hueso más largo del cuerpo humano?', 'El fémur', 'El húmero', 'La tibia', 'La clavícula', 'Está en el muslo y es muy fuerte.'],
+      ['¿Cuál es el órgano más grande del cuerpo?', 'La piel', 'El hígado', 'El cerebro', 'El corazón', 'Cubre todo el cuerpo y nos protege de los microbios.'],
+      ['¿Qué vitamina fabrica nuestra piel con la luz del sol?', 'La vitamina D', 'La vitamina A', 'La vitamina C', 'La vitamina K', 'Ayuda a que los huesos se pongan fuertes.'],
+      ['¿Qué transportan los glóbulos rojos por la sangre?', 'Oxígeno', 'Calcio', 'Sal', 'Luz', 'Por eso la sangre es de color rojo.'],
+      ['¿Dónde empieza la digestión de la comida?', 'En la boca', 'En el estómago', 'En el intestino', 'En el hígado', 'La saliva ya empieza a deshacer los alimentos.'],
+      ['¿Qué hueso protege nuestro cerebro?', 'El cráneo', 'La columna', 'Las costillas', 'La pelvis', 'El cráneo está formado por varios huesos unidos.'],
+      ['¿Qué alimento nos aporta más calcio para los huesos?', 'La leche', 'La manzana', 'El arroz', 'El pollo', 'El queso y el yogur también tienen mucho calcio.']
     ],
-    marinos: [
-      { letter: 'A', question: '¿Qué animal marino puede regenerar sus tentáculos?', options: ['Anémona', 'Pulpo', 'Sepia'], answer: 1,
-        fact: 'Los pulpos no solo regeneran tentáculos, también tienen tres corazones y sangre azul.' },
-      { letter: 'B', question: '¿Qué animal marino es el más grande del mundo?', options: ['Tiburón ballena', 'Ballena azul', 'Calamar gigante'], answer: 1,
-        fact: 'El corazón de una ballena azul es tan grande como un coche pequeño.' },
-      { letter: 'C', question: '¿Qué criatura marina puede cambiar de sexo?', options: ['Caballito de mar', 'Pez payaso', 'Cangrejo'], answer: 1,
-        fact: 'Los peces payaso nacen todos machos y el dominante se convierte en hembra si es necesario.' },
-      { letter: 'D', question: '¿Qué animal marino es conocido por su inteligencia?', options: ['Delfín', 'Medusa', 'Tiburón'], answer: 0,
-        fact: 'Los delfines reconocen su reflejo, tienen nombres individuales y trabajan en equipo para cazar.' },
-      { letter: 'E', question: '¿Qué animal marino emite descargas eléctricas?', options: ['Erizo de mar', 'Anguila eléctrica', 'Estrella de mar'], answer: 1,
-        fact: 'La anguila eléctrica puede generar descargas de hasta 600 voltios, suficiente para aturdir a un caballo.' },
-      { letter: 'F', question: '¿Qué pez puede inflar su cuerpo?', options: ['Pez espada', 'Pez león', 'Pez globo'], answer: 2,
-        fact: 'El pez globo contiene tetrodotoxina, un veneno 1200 veces más potente que el cianuro.' },
-      { letter: 'G', question: '¿Qué animal marino vive en colonias gigantes?', options: ['Cangrejo', 'Coral', 'Gamba'], answer: 1,
-        fact: 'La Gran Barrera de Coral es el organismo vivo más grande del planeta, visible desde el espacio.' },
-      { letter: 'H', question: '¿Qué animal marino puede vivir "eternamente"?', options: ['Medusa inmortal', 'Hipocampo', 'Erizo de mar'], answer: 0,
-        fact: 'La medusa Turritopsis dohrnii puede revertir su ciclo vital y rejuvenecer indefinidamente.' },
-      { letter: 'I', question: '¿Qué animal marino migra más distancia?', options: ['Tortuga marina', 'Ballena jorobada', 'Tiburón blanco'], answer: 1,
-        fact: 'Las ballenas jorobadas migran hasta 25,000 km cada año, el viaje migratorio más largo de cualquier mamífero.' },
-      { letter: 'J', question: '¿Qué animal marino puede sobrevivir congelado?', options: ['Pez ártico', 'Kril', 'Foca'], answer: 0,
-        fact: 'Algunos peces árticos producen anticongelante natural en su sangre y pueden sobrevivir en agua bajo cero.' }
+    geografia: [
+      ['¿Cuál es la capital de España?', 'Madrid', 'Barcelona', 'Sevilla', 'Valencia', 'Madrid está casi en el centro de la península.'],
+      ['¿Cuántas comunidades autónomas tiene España?', '17', '15', '19', '12', 'Además tiene dos ciudades autónomas: Ceuta y Melilla.'],
+      ['¿Qué río pasa por la ciudad de Zaragoza?', 'El Ebro', 'El Tajo', 'El Duero', 'El Guadalquivir', 'El Ebro es el río con más caudal de España.'],
+      ['¿Cuál es la montaña más alta de España?', 'El Teide', 'El Mulhacén', 'El Aneto', 'El Almanzor', 'El Teide es un volcán y está en la isla de Tenerife.'],
+      ['¿Qué mar baña la costa este de España?', 'El Mediterráneo', 'El Cantábrico', 'El Mar Rojo', 'El Mar Negro', 'Al norte está el Cantábrico, que forma parte del Atlántico.'],
+      ['¿Qué archipiélago español está en el mar Mediterráneo?', 'Las Baleares', 'Las Canarias', 'Las Azores', 'Madeira', 'Sus islas principales son Mallorca, Menorca, Ibiza y Formentera.'],
+      ['¿En qué ciudad está la Sagrada Familia?', 'Barcelona', 'Madrid', 'Valencia', 'Granada', 'Es una obra del arquitecto Antoni Gaudí.'],
+      ['¿En qué ciudad está el palacio de la Alhambra?', 'Granada', 'Córdoba', 'Toledo', 'Burgos', 'Tiene patios con fuentes, jardines y salones decorados.'],
+      ['¿Cuál es la capital de Andalucía?', 'Sevilla', 'Málaga', 'Almería', 'Cádiz', 'Andalucía es la comunidad con más habitantes de España.'],
+      ['¿Qué ciudad es famosa por sus fiestas de las Fallas?', 'Valencia', 'Pamplona', 'Sevilla', 'Bilbao', 'Se celebran en marzo con enormes figuras artísticas.'],
+      ['¿Cómo se llama el estrecho que separa España de África?', 'Estrecho de Gibraltar', 'Estrecho de Bering', 'Canal de la Mancha', 'Canal de Panamá', 'En su parte más estrecha solo mide unos 14 kilómetros.'],
+      ['¿En qué océano están las islas Canarias?', 'En el Atlántico', 'En el Pacífico', 'En el Índico', 'En el Mediterráneo', 'Están muy cerca de la costa de África.'],
+      ['¿Qué ciudad española tiene un famoso acueducto romano?', 'Segovia', 'Valencia', 'Santander', 'Vigo', 'El acueducto de Segovia tiene casi 2.000 años.'],
+      ['¿A qué ciudad llegan los peregrinos del Camino de Santiago?', 'Santiago de Compostela', 'Salamanca', 'Santander', 'León', 'Está en Galicia, al noroeste de España.']
+    ],
+    mates: [
+      ['¿Cuánto es 7 × 8?', '56', '54', '48', '63', 'Truco: 5, 6, 7, 8 → 56 = 7 × 8.'],
+      ['¿Cuánto es 9 × 6?', '54', '56', '63', '45', 'En la tabla del 9 las cifras del resultado suman 9: 5 + 4.'],
+      ['¿Cuánto es 100 − 37?', '63', '73', '67', '53', 'Truco: resta 40 y luego suma 3.'],
+      ['¿Cuántos lados tiene un hexágono?', '6', '5', '8', '7', 'Las abejas construyen sus celdas con forma de hexágono.'],
+      ['¿Cuál es la mitad de 50?', '25', '20', '30', '15', 'Calcular la mitad es lo mismo que dividir entre 2.'],
+      ['¿Cuántos minutos hay en una hora y media?', '90', '80', '100', '75', 'Una hora son 60 minutos y media hora son 30.'],
+      ['¿Qué número representa la letra X en números romanos?', '10', '5', '50', '100', 'La V vale 5, la L vale 50 y la C vale 100.'],
+      ['¿Cuánto es 3 × 3 × 3?', '27', '9', '18', '33', 'Se lee «3 al cubo» y se escribe 3³.'],
+      ['¿Cuántos días tiene un año que no es bisiesto?', '365', '366', '360', '364', 'Un año bisiesto tiene 366 días: febrero gana un día más.'],
+      ['¿Qué número viene justo después del 999?', '1000', '9999', '100', '1001', 'Mil es un 1 seguido de tres ceros.'],
+      ['¿Cuál de estos números es par?', '14', '9', '21', '35', 'Los números pares acaban en 0, 2, 4, 6 u 8.'],
+      ['Si tienes 3 monedas de 2 €, ¿cuánto dinero tienes?', '6 €', '5 €', '8 €', '4 €', 'Multiplicar es sumar el mismo número varias veces.'],
+      ['¿Cuántos centímetros hay en un metro?', '100', '10', '1000', '50', '«Centi» viene de «cien».'],
+      ['¿Cuánto es 12 ÷ 3?', '4', '3', '6', '9', 'Dividir es repartir en partes iguales.']
+    ],
+    lengua: [
+      ['¿Qué palabra está bien escrita?', 'Hormiga', 'Ormiga', 'Hormica', 'Hormija', 'La hache al principio de una palabra no se pronuncia.'],
+      ['¿Cuántas vocales tiene el abecedario español?', 'Cinco', 'Seis', 'Cuatro', 'Siete', 'Son la a, la e, la i, la o y la u.'],
+      ['¿Cuántas letras tiene el abecedario español?', '27', '26', '28', '29', 'La ñ es nuestra letra especial.'],
+      ['¿Cuál es el contrario de «alto»?', 'Bajo', 'Grande', 'Fuerte', 'Ancho', 'Las palabras contrarias se llaman antónimos.'],
+      ['¿Qué palabra significa lo mismo que «contento»?', 'Alegre', 'Triste', 'Cansado', 'Enfadado', 'Las palabras con igual significado se llaman sinónimos.'],
+      ['¿Cuál de estas palabras es un verbo?', 'Saltar', 'Mesa', 'Rojo', 'Rápido', 'Los verbos dicen lo que hacemos: correr, comer, saltar…'],
+      ['¿Cuál es el plural de «lápiz»?', 'Lápices', 'Lápizes', 'Lápizs', 'Lápiz', 'Si una palabra acaba en z, en plural la z cambia a c.'],
+      ['¿Cuántas sílabas tiene la palabra «mariposa»?', 'Cuatro', 'Tres', 'Cinco', 'Dos', 'Se separa así: ma-ri-po-sa.'],
+      ['¿Cuál de estas palabras es un nombre (sustantivo)?', 'Perro', 'Correr', 'Verde', 'Despacio', 'Los nombres sirven para nombrar personas, animales y cosas.'],
+      ['¿Con qué signo empieza una pregunta en español?', '¿', '?', '!', '¡', 'En español, las preguntas llevan signo al principio y al final.'],
+      ['¿Cuál de estas palabras es esdrújula?', 'Teléfono', 'Camión', 'Árbol', 'Pared', 'Las palabras esdrújulas siempre llevan tilde.'],
+      ['¿Quién escribió «Don Quijote de la Mancha»?', 'Miguel de Cervantes', 'Gloria Fuertes', 'Lope de Vega', 'Gustavo Adolfo Bécquer', 'Se publicó por primera vez en 1605.']
+    ],
+    historia: [
+      ['¿Quién llegó a América en 1492 con tres barcos?', 'Cristóbal Colón', 'Hernán Cortés', 'Fernando de Magallanes', 'Napoleón', 'Salió del puerto de Palos de la Frontera, en Huelva.'],
+      ['¿Cómo se llamaban los tres barcos de Colón?', 'La Pinta, la Niña y la Santa María', 'La Victoria, la Trinidad y la Concepción', 'El Delfín, el Santiago y la Estrella', 'La Pinta, la Niña y la Gaviota', 'La Santa María era el barco más grande de los tres.'],
+      ['¿Qué construyeron los antiguos egipcios para enterrar a sus faraones?', 'Pirámides', 'Castillos', 'Acueductos', 'Molinos', 'La Gran Pirámide de Guiza tiene más de 4.500 años.'],
+      ['¿En qué época vivían los caballeros con armadura y los castillos?', 'La Edad Media', 'La Prehistoria', 'La Edad Moderna', 'La Edad Contemporánea', 'Duró unos mil años, entre los siglos V y XV.'],
+      ['¿Qué invento de Gutenberg permitió hacer muchos libros más rápido?', 'La imprenta', 'La brújula', 'La bombilla', 'El reloj', 'Con ella los libros fueron más baratos y llegaron a más gente.'],
+      ['¿Dónde se celebraron los primeros Juegos Olímpicos de la Antigüedad?', 'En Grecia', 'En Roma', 'En Egipto', 'En China', 'Empezaron hace más de 2.700 años en Olimpia.'],
+      ['¿Cómo se llama el largo periodo anterior a la invención de la escritura?', 'La Prehistoria', 'La Edad Media', 'La Edad Moderna', 'La Edad Antigua', 'Las pinturas de Altamira, en Cantabria, tienen más de 14.000 años.'],
+      ['¿Qué pintor español pintó «Las Meninas»?', 'Diego Velázquez', 'Francisco de Goya', 'Salvador Dalí', 'Joaquín Sorolla', 'Puedes verlo en el Museo del Prado, en Madrid.'],
+      ['¿Cómo llamaban los romanos a la península ibérica?', 'Hispania', 'Germania', 'Britania', 'Galia', 'De «Hispania» viene el nombre de España.'],
+      ['¿Quién fue la primera persona que pisó la Luna?', 'Neil Armstrong', 'Yuri Gagarin', 'Buzz Aldrin', 'John Glenn', 'Lo hizo en 1969, con la misión Apolo 11.'],
+      ['Según la leyenda, ¿qué científico pensó en la gravedad al ver caer una manzana?', 'Isaac Newton', 'Albert Einstein', 'Galileo Galilei', 'Marie Curie', 'Explicó por qué todo lo que soltamos cae al suelo.'],
+      ['¿Quién fue Cleopatra?', 'Una reina de Egipto', 'Una diosa griega', 'Una emperatriz romana', 'Una princesa china', 'Gobernó Egipto hace más de 2.000 años.'],
+      ['¿Qué pueblo del norte de Europa navegaba en barcos llamados drakkars?', 'Los vikingos', 'Los romanos', 'Los egipcios', 'Los mayas', 'Los vikingos llegaron a América siglos antes que Colón.']
+    ],
+    deportes: [
+      ['¿Cuántos jugadores de cada equipo juegan a la vez en un partido de fútbol?', '11', '9', '10', '12', 'Uno de ellos es el portero.'],
+      ['¿Cada cuántos años se celebran los Juegos Olímpicos de verano?', 'Cada 4 años', 'Cada 2 años', 'Cada año', 'Cada 10 años', 'Los de invierno también se celebran cada cuatro años.'],
+      ['¿Qué deporte se juega con una red alta y un balón que no puede tocar el suelo?', 'Voleibol', 'Baloncesto', 'Tenis', 'Balonmano', 'Cada equipo puede dar tres toques antes de pasar el balón.'],
+      ['¿Cuántos puntos vale una canasta normal en baloncesto?', '2 puntos', '1 punto', '3 puntos', '5 puntos', 'Un triple, lanzado desde lejos, vale 3 puntos.'],
+      ['¿Qué deporte practica el campeón español Rafa Nadal?', 'El tenis', 'El golf', 'La natación', 'El ciclismo', 'Ganó 14 veces el torneo de Roland Garros, en París.'],
+      ['¿En qué deporte se usa un tatami?', 'El judo', 'La natación', 'El ciclismo', 'El golf', '«Judo» significa «camino suave» en japonés.'],
+      ['¿Qué país organizó el Mundial de fútbol de 1982?', 'España', 'Brasil', 'Italia', 'Alemania', 'Su mascota era Naranjito, una naranja con camiseta.'],
+      ['¿Cuántos anillos tiene la bandera olímpica?', 'Cinco', 'Cuatro', 'Seis', 'Siete', 'Representan los cinco continentes unidos.'],
+      ['¿En qué deporte se hace un «mate»?', 'El baloncesto', 'El tenis', 'La natación', 'El fútbol', 'El jugador salta y mete el balón en el aro con las manos.'],
+      ['¿De qué color es la camiseta del líder del Tour de Francia?', 'Amarillo', 'Rojo', 'Verde', 'Azul', 'Se llama «maillot amarillo».'],
+      ['¿Cuántos estilos de natación hay en las competiciones?', 'Cuatro', 'Tres', 'Cinco', 'Seis', 'Son crol, espalda, braza y mariposa.'],
+      ['¿Cuántas casillas tiene un tablero de ajedrez?', '64', '36', '81', '100', 'Son 8 filas por 8 columnas, mitad blancas y mitad negras.'],
+      ['¿Qué deporte se juega con un bate y cuatro bases?', 'El béisbol', 'El hockey', 'El rugby', 'El pádel', 'Es muy popular en Estados Unidos, Japón y Cuba.']
     ]
   };
-  
-  // Seleccionar categoría y empezar juego
-  function selectCategory(cat) {
-    if (!questions[cat] || questions[cat].length === 0) return;
-    
-    category = cat;
-    level = 1;
-    score = 0;
-    state = 'playing';
-    
-    // Mezclar preguntas (solo usaremos maxLevel)
-    const shuffled = [...questions[cat]].sort(() => 0.5 - Math.random());
-    questions[cat] = shuffled.slice(0, maxLevel);
-    
-    loadQuestion();
+
+  const BANK = [];
+  CATS.forEach(c => RAW[c.id].forEach(r => BANK.push({ id: BANK.length, cat: c, q: r[0], answers: r.slice(1, 5), fact: r[5] })));
+  // Preguntas ya vistas: se recuerdan entre partidas para no repetirlas hasta agotar cada categoría.
+  const SEEN_KEY = 'quizVistas';
+  const seen = new Set(String(K.store.get(SEEN_KEY, '')).split(',').filter(Boolean).map(Number));
+
+  const CARD = { x: 110, y: 74, w: 580, h: 154 };
+  const ANS = { x: 110, y: 240, w: 284, h: 70, gx: 12, gy: 10 };
+  const OPT = ['#e8546a', '#4b7bec', '#e8890c', '#1f9d96'];
+  const FB = { x: 110, y: 420, w: 446, h: 72 };
+  const ansRect = i => ({ x: ANS.x + (i % 2) * (ANS.w + ANS.gx), y: ANS.y + Math.floor(i / 2) * (ANS.h + ANS.gy), w: ANS.w, h: ANS.h });
+  const inRect = (x, y, r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+
+  function textW(ctx, str, size, weight) {
+    ctx.save(); ctx.font = `${weight} ${size}px ${K.FONT}`;
+    const w = ctx.measureText(str).width; ctx.restore();
+    return w;
   }
-  
-  // Cargar pregunta actual según nivel
-  function loadQuestion() {
-    if (level > maxLevel) {
-      completeGame();
+
+  // Elige el mayor tamaño de letra con el que el texto cabe en la caja (ancho × alto).
+  function fit(ctx, str, maxW, maxH, sizes, lhf, weight) {
+    let best = null;
+    for (const size of sizes) {
+      const lines = K.wrap(ctx, str, maxW, { size, weight });
+      const lh = size * lhf;
+      const widest = Math.max(...lines.map(l => textW(ctx, l, size, weight)));
+      best = { size, lines, lh, ok: lines.length * lh <= maxH && widest <= maxW + 0.5 };
+      if (best.ok) return best;
+    }
+    return best;
+  }
+
+  function drawFit(ctx, f, x, top, h, o) {
+    const y0 = top + (h - f.lines.length * f.lh) / 2 + f.lh / 2;
+    f.lines.forEach((ln, i) => K.text(ctx, ln, x, y0 + i * f.lh, Object.assign({ size: f.size }, o)));
+  }
+
+  function fitsOf(ctx, q) {
+    if (!q.fit) {
+      q.fit = {
+        card: fit(ctx, q.q, CARD.w - 48, CARD.h - 38, [30, 28, 26, 24, 22, 20], 1.2, 700),
+        ans: q.answers.map(a => fit(ctx, a, ANS.w - 64, ANS.h - 12, [24, 22, 20, 18], 1.15, 700)),
+        fact: fit(ctx, q.fact, FB.w - 70, FB.h - 12, [20, 19, 18], 1.2, 600)
+      };
+    }
+    return q.fit;
+  }
+
+  function buildDeck() {
+    const pools = CATS.map(c => {
+      let pool = BANK.filter(q => q.cat === c && !seen.has(q.id));
+      if (pool.length < 2) { BANK.filter(q => q.cat === c).forEach(q => seen.delete(q.id)); pool = BANK.filter(q => q.cat === c); }
+      return K.shuffle(pool);
+    });
+    const picks = pools.map(p => p.shift());
+    K.shuffle(pools.filter(p => p.length)).slice(0, TOTAL - CATS.length).forEach(p => picks.push(p.shift()));
+    picks.forEach(q => seen.add(q.id));
+    K.store.set(SEEN_KEY, [...seen].join(','));
+    for (let tries = 0; tries < 40; tries++) {
+      const d = K.shuffle(picks);
+      if (d.every((q, i) => !i || q.cat !== d[i - 1].cat)) return d;
+    }
+    return K.shuffle(picks);
+  }
+
+  function load(s, g, animate) {
+    const q = s.deck[s.idx];
+    s.q = q;
+    s.opts = K.shuffle([0, 1, 2, 3]).map(src => ({ src, text: q.answers[src], ok: src === 0 }));
+    s.right = s.opts.findIndex(o => o.ok);
+    s.phase = 'ask'; s.picked = -1; s.sel = -1; s.fbAge = 0; s.lastTick = 99;
+    s.age = animate ? 0 : 1;
+    const chars = q.q.length + q.answers.reduce((n, a) => n + a.length, 0);
+    s.limit = K.clamp(Math.round(14 + chars / 9), 16, 30);
+    s.left = s.limit;
+    s.mood = 'happy'; s.say = '';
+    g.say(q.q);
+  }
+
+  function answer(s, g, i) {
+    if (s.phase !== 'ask' || s.age < 0.15) return;
+    s.phase = 'feedback'; s.picked = i; s.fbAge = 0;
+    const ok = i >= 0 && s.opts[i].ok;
+    const r = ansRect(i >= 0 ? i : s.right);
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    if (ok) {
+      s.streak++; s.bestStreak = Math.max(s.bestStreak, s.streak); s.correct++;
+      const pts = 100 + Math.round(50 * s.left / s.limit) + (s.streak >= 3 ? 25 : 0);
+      s.score += pts; s.marks.push('ok');
+      s.mood = 'cheer'; s.say = s.streak >= 3 ? '¡Racha!' : K.pick(['¡Bien!', '¡Genial!', '¡Eso es!']);
+      g.fx.burst(cx, cy, { count: 24, colors: ['#ffd23f', '#7bd88f', '#fff', '#ff9ff3'] });
+      g.fx.float(cx, cy - 20, '+' + pts, '#ffe066', 34);
+      g.sound.play(s.streak >= 3 ? 'great' : 'good');
+    } else {
+      s.streak = 0; s.marks.push('no');
+      s.mood = i < 0 ? 'wow' : 'sad'; s.say = i < 0 ? '¡Tiempo!' : '¡Casi!';
+      if (i >= 0) g.fx.shake(4, 0.22);
+      g.fx.burst(cx, cy, { count: 10, colors: ['#ffffff', '#7bd88f'], speed: 60 });
+      g.sound.play('bad');
+    }
+  }
+
+  function finishGame(s, g) {
+    const c = s.correct;
+    const stars = c >= 9 ? 3 : c >= 7 ? 2 : c >= 4 ? 1 : 0;
+    const win = c >= 4;
+    g.finish({
+      title: c === TOTAL ? '¡Sabelotodo!' : c >= 7 ? '¡Qué listo eres!' : win ? '¡Buen trabajo!' : '¡Casi lo logras!',
+      subtitle: win ? `Has acertado ${c} de ${TOTAL} preguntas.` : `Has acertado ${c}. ¡Cada pregunta enseña algo nuevo, inténtalo otra vez!`,
+      stars, score: s.score, scoreLabel: 'Puntos', win,
+      stats: [['Mejor racha', s.bestStreak]]
+    });
+  }
+
+  function next(s, g) {
+    if (s.phase !== 'feedback' || s.fbAge < 0.35) return;
+    if (s.idx >= TOTAL - 1) { finishGame(s, g); return; }
+    s.idx++;
+    load(s, g, true);
+  }
+
+  function moveSel(s, dx, dy) {
+    if (s.sel < 0) { s.sel = 0; return; }
+    const col = K.clamp((s.sel % 2) + dx, 0, 1), row = K.clamp(Math.floor(s.sel / 2) + dy, 0, 1);
+    s.sel = row * 2 + col;
+  }
+
+  // ---------- dibujo ----------
+  function drawCard(ctx, s) {
+    const q = s.q, cat = q.cat, fits = fitsOf(ctx, q);
+    const k = K.easeOutBack(K.clamp(s.age / 0.4, 0, 1)), a = K.clamp(s.age / 0.25, 0, 1);
+    const cx = CARD.x + CARD.w / 2, cy = CARD.y + CARD.h / 2;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(cx, cy); ctx.scale(0.9 + 0.1 * k, 0.9 + 0.1 * k); ctx.translate(-cx, -cy);
+    K.panel(ctx, CARD.x, CARD.y, CARD.w, CARD.h, { fill: '#ffffff', stroke: cat.color, lineWidth: 5, radius: 26 });
+    A.emoji(ctx, cat.icon, CARD.x + CARD.w - 54, CARD.y + CARD.h - 42, 70, { alpha: 0.12, shadow: false });
+    const tw = textW(ctx, cat.name, 20, 700), rw = tw + 62;
+    ctx.save();
+    ctx.shadowColor = 'rgba(15,25,60,.25)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+    K.rr(ctx, CARD.x + 22, CARD.y - 16, rw, 34, 17); ctx.fillStyle = cat.color; ctx.fill();
+    ctx.shadowColor = 'transparent'; ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.restore();
+    A.emoji(ctx, cat.icon, CARD.x + 44, CARD.y + 1, 20, { shadow: false });
+    K.text(ctx, cat.name, CARD.x + 62, CARD.y + 2, { size: 20, align: 'left', weight: 700 });
+    drawFit(ctx, fits.card, cx, CARD.y + 28, CARD.h - 38, { color: '#26335f', weight: 700 });
+    ctx.restore();
+  }
+
+  function drawAnswer(ctx, s, g, i) {
+    const o = s.opts[i], r = ansRect(i), fb = s.phase === 'feedback';
+    const a = K.clamp((s.age - 0.12 - i * 0.07) / 0.3, 0, 1);
+    if (a <= 0) return;
+    const hover = !fb && g.pointer.inside && inRect(g.pointer.x, g.pointer.y, r);
+    const focus = !fb && s.sel === i;
+    let base = OPT[i], dim = 1, mark = '';
+    if (fb) {
+      if (o.ok) { base = '#2fb85a'; mark = 'ok'; }
+      else if (i === s.picked) { base = '#e0575f'; mark = 'no'; }
+      else dim = 0.45;
+    }
+    let sc = K.easeOutBack(a), ox = 0;
+    if (mark === 'ok') sc *= 1 + 0.06 * Math.max(0, 1 - s.fbAge * 2.5) * Math.abs(Math.sin(s.fbAge * 14));
+    if (mark === 'no') ox = Math.sin(s.fbAge * 40) * 5 * Math.max(0, 1 - s.fbAge * 3);
+    const cx = r.x + r.w / 2 + ox, cy = r.y + r.h / 2 + (hover || focus ? -3 : 0);
+    ctx.save();
+    ctx.globalAlpha = a * dim;
+    ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.translate(-r.w / 2, -r.h / 2);
+    K.rr(ctx, 0, 5, r.w, r.h, 20); ctx.fillStyle = K.shade(base, -0.32); ctx.fill();
+    K.rr(ctx, 0, 0, r.w, r.h, 20);
+    const gr = ctx.createLinearGradient(0, 0, 0, r.h);
+    gr.addColorStop(0, K.shade(base, hover || focus ? 0.3 : 0.18)); gr.addColorStop(1, base);
+    ctx.fillStyle = gr; ctx.fill();
+    if (mark === 'ok') { ctx.lineWidth = 5; ctx.strokeStyle = '#ffe066'; ctx.stroke(); }
+    else if (hover || focus) { ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(28, r.h / 2, 18, 0, K.TAU); ctx.fillStyle = '#fff'; ctx.fill();
+    if (mark === 'ok') {
+      ctx.strokeStyle = base; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(19, r.h / 2); ctx.lineTo(26, r.h / 2 + 7); ctx.lineTo(38, r.h / 2 - 7); ctx.stroke();
+    } else if (mark === 'no') {
+      ctx.strokeStyle = base; ctx.lineWidth = 5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(21, r.h / 2 - 7); ctx.lineTo(35, r.h / 2 + 7); ctx.moveTo(35, r.h / 2 - 7); ctx.lineTo(21, r.h / 2 + 7); ctx.stroke();
+    } else {
+      K.text(ctx, String(i + 1), 28, r.h / 2 + 1, { size: 24, color: K.shade(base, -0.25), weight: 700 });
+    }
+    drawFit(ctx, fitsOf(ctx, s.q).ans[o.src], 52 + (r.w - 64) / 2, 0, r.h, { color: '#fff', weight: 700, stroke: 'rgba(0,0,0,.22)', strokeW: 3 });
+    ctx.restore();
+  }
+
+  function drawProgress(ctx, s) {
+    for (let i = 0; i < TOTAL; i++) {
+      const x = 750, y = 84 + i * 36, m = s.marks[i];
+      ctx.save();
+      ctx.beginPath(); ctx.arc(x, y, 13, 0, K.TAU);
+      ctx.fillStyle = m === 'ok' ? '#34c76b' : m === 'no' ? '#f08a3c' : 'rgba(255,255,255,.55)'; ctx.fill();
+      ctx.lineWidth = i === s.idx ? 4 : 2; ctx.strokeStyle = i === s.idx ? '#ffe066' : '#fff'; ctx.stroke();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (m === 'ok') { ctx.beginPath(); ctx.moveTo(x - 5, y); ctx.lineTo(x - 1, y + 4); ctx.lineTo(x + 6, y - 4); ctx.stroke(); }
+      if (m === 'no') { ctx.beginPath(); ctx.moveTo(x - 4, y - 4); ctx.lineTo(x + 4, y + 4); ctx.moveTo(x + 4, y - 4); ctx.lineTo(x - 4, y + 4); ctx.stroke(); }
+      ctx.restore();
+    }
+  }
+
+  function drawMascot(ctx, s, g) {
+    const fb = s.phase === 'feedback';
+    const mood = fb ? s.mood : s.left <= 5 ? 'wow' : 'happy';
+    A.mascot(ctx, 'buho', 56, 268, 38, { mood, t: g.t, wave: fb && s.mood === 'cheer' });
+    if (fb && s.say) {
+      let size = 20;
+      while (size > 18 && textW(ctx, s.say, size, 700) > 84) size--;
+      const pop = K.easeOutBack(K.clamp(s.fbAge / 0.3, 0, 1));
+      ctx.save();
+      ctx.translate(56, 186); ctx.scale(pop, pop);
+      K.rr(ctx, -50, -19, 100, 38, 16); ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = s.mood === 'cheer' ? '#34c76b' : '#f08a3c'; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-8, 18); ctx.lineTo(0, 30); ctx.lineTo(8, 18); ctx.closePath(); ctx.fillStyle = '#fff'; ctx.fill();
+      K.text(ctx, s.say, 0, 1, { size, color: '#26335f', weight: 700 });
+      ctx.restore();
+    }
+    if (s.streak >= 2) {
+      A.emoji(ctx, '🔥', 36, 354, 24);
+      K.text(ctx, '×' + s.streak, 70, 355, { size: 22, color: '#fff', stroke: 'rgba(20,30,70,.85)', weight: 700 });
+    }
+  }
+
+  function drawBottom(ctx, s, g) {
+    const bar = { x: CARD.x, y: 400, w: CARD.w, h: 12 };
+    const ratio = K.clamp(s.left / s.limit, 0, 1);
+    K.rr(ctx, bar.x, bar.y, bar.w, bar.h, 6); ctx.fillStyle = 'rgba(20,30,70,.4)'; ctx.fill();
+    if (ratio > 0) {
+      K.rr(ctx, bar.x, bar.y, Math.max(12, bar.w * ratio), bar.h, 6);
+      ctx.fillStyle = ratio > 0.5 ? '#46d17a' : ratio > 0.25 ? '#ffc83d' : '#ff6b6b'; ctx.fill();
+    }
+    if (s.phase === 'ask') {
+      if (s.idx < 2) K.text(ctx, 'Pulsa 1, 2, 3 o 4 · o toca la respuesta', 400, 454, { size: 20, color: '#fff', stroke: 'rgba(20,30,70,.8)', strokeW: 5, weight: 700 });
       return;
     }
-    
-    currentQuestion = questions[category][level-1];
-    options = [...currentQuestion.options];
-    timeLeft = 20;
-    startTimer();
+    const ok = s.picked >= 0 && s.opts[s.picked].ok;
+    const k = K.easeOutBack(K.clamp((s.fbAge - 0.1) / 0.3, 0, 1));
+    ctx.save();
+    ctx.globalAlpha = K.clamp((s.fbAge - 0.05) / 0.2, 0, 1);
+    ctx.translate(0, (1 - k) * 18);
+    K.panel(ctx, FB.x, FB.y, FB.w, FB.h, { fill: 'rgba(255,255,255,.96)', stroke: ok ? '#34c76b' : '#f08a3c', lineWidth: 4, radius: 18 });
+    A.emoji(ctx, '💡', FB.x + 30, FB.y + FB.h / 2, 30, { shadow: false });
+    drawFit(ctx, fitsOf(ctx, s.q).fact, FB.x + 54 + (FB.w - 70) / 2, FB.y, FB.h, { color: '#26335f', weight: 600 });
+    ctx.restore();
+    g.ui.button('next', 566, 424, 124, 64, s.idx >= TOTAL - 1 ? 'Final ▶' : 'Siguiente ▶', { color: '#34b36b', size: 20 });
   }
-  
-  // Controlar temporizador
-  function startTimer() {
-    clearInterval(timer);
-    timer = setInterval(() => {
-      timeLeft--;
-      if (timeLeft <= 0) {
-        clearInterval(timer);
-        gameOver();
-      }
-    }, 1000);
-  }
-  
-  // Finalizar juego con éxito
-  function completeGame() {
-    state = 'complete';
-    clearInterval(timer);
-    
-    // Verificar récord
-    if (score > high) {
-      high = score;
-      highName = playerName;
-      localStorage.setItem('quizHigh', high);
-      localStorage.setItem('quizHighName', highName);
-    }
-  }
-  
-  // Finalizar juego por fallo
-  function gameOver() {
-    state = 'gameover';
-    clearInterval(timer);
-    
-    // Verificar récord
-    if (score > high) {
-      high = score;
-      highName = playerName;
-      localStorage.setItem('quizHigh', high);
-      localStorage.setItem('quizHighName', highName);
-    }
-  }
-  
-  // Elegir respuesta
-  function selectAnswer(index) {
-    if (state !== 'playing') return;
-    
-    if (index === currentQuestion.answer) {
-      // Correcta
-      score += level * 10;
-      level++;
-      loadQuestion();
-    } else {
-      // Incorrecta
-      gameOver();
-    }
-  }
-  
-  // Reiniciar juego
-  function restart() {
-    state = 'categories';
-    clearInterval(timer);
-  }
-  
-  // Dibujar interfaz
-  function draw() {
-    // Fondo y barra superior
-    if (ui && typeof ui.softBg === 'function') {
-      ui.softBg(ctx, canvas.width, canvas.height, ['#00695c', '#004d40']);
-      ui.scenery(ctx, 'quiz');
-      ui.gradientBar(ctx, canvas.width, 70, '#00897b', '#00695c');
-    } else {
-      // Fallback si GameUI no está disponible
-      const bgGradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      bgGradient.addColorStop(0, '#00695c');
-      bgGradient.addColorStop(1, '#004d40');
-      ctx.fillStyle = bgGradient;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      
-      // Barra superior
-      const headerGrad = ctx.createLinearGradient(0, 0, 0, 70);
-      headerGrad.addColorStop(0, '#00897b');
-      headerGrad.addColorStop(1, '#00695c');
-      ctx.fillStyle = headerGrad;
-      ctx.fillRect(0, 0, canvas.width, 70);
-    }
-    
-    // Título
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 24px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('Quiz de Conocimiento', canvas.width/2, 34);
-    ctx.textAlign = 'left';
-    
-    // Info general
-    ctx.fillStyle = '#fff';
-    ctx.font = '14px Arial';
-    ctx.fillText('Nivel: ' + level + '/' + maxLevel, 20, 60);
-    ctx.fillText('Puntos: ' + score, 20, 80);
-    ctx.fillText('Récord: ' + high + (highName ? ' (' + highName + ')' : ''), 20, 100);
-    
-    // Estados específicos
-    if (state === 'categories') {
-      drawCategories();
-    } else if (state === 'playing') {
-      drawGame();
-    } else if (state === 'complete') {
-      drawComplete();
-    } else if (state === 'gameover') {
-      drawGameOver();
-    }
-  }
-  
-  // Dibujar selección de categorías
-  function drawCategories() {
-    if (ui && typeof ui.glassPanel === 'function') {
-      ui.glassPanel(ctx, canvas.width/2 - 300, 120, 600, 300);
-    } else {
-      // Fallback más oscuro para el panel de vidrio
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-      ctx.fillRect(canvas.width/2 - 300, 120, 600, 300);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(canvas.width/2 - 300, 120, 600, 300);
-    }
-    
-    ctx.fillStyle = '#fff';
-    ctx.font = '24px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('Selecciona una categoría', canvas.width/2, 160);
-    
-    const categories = [
-      {id: 'animales', name: 'Animales', color: '#4caf50'},
-      {id: 'insectos', name: 'Insectos', color: '#ff9800'},
-      {id: 'dinosaurios', name: 'Dinosaurios', color: '#e91e63'},
-      {id: 'marinos', name: 'Animales marinos', color: '#2196f3'}
-    ];
-    
-    const buttonWidth = 200;
-    const buttonHeight = 50;
-    const gap = 20;
-    const totalWidth = categories.length * buttonWidth + (categories.length - 1) * gap;
-    let startX = (canvas.width - totalWidth) / 2;
-    
-    categories.forEach((cat, index) => {
-      const x = startX + index * (buttonWidth + gap);
-      const y = 200;
-      
-      // Dibujar botón
-      ctx.fillStyle = cat.color;
-      if (ctx.roundRect) {
-        ctx.beginPath();
-        ctx.roundRect(x, y, buttonWidth, buttonHeight, 10);
-        ctx.fill();
-      } else {
-        ctx.fillRect(x, y, buttonWidth, buttonHeight);
-      }
-      
-      // Texto
-      ctx.fillStyle = '#fff';
-      ctx.font = '18px Arial';
-      ctx.fillText(cat.name, x + buttonWidth/2, y + buttonHeight/2 + 6);
-      
-      // Almacenar para interacción
-      cat.bounds = {x, y, width: buttonWidth, height: buttonHeight};
-    });
-    
-    // Instrucciones
-    ctx.font = '14px Arial';
-    ctx.fillText('Responde correctamente preguntas para avanzar niveles', canvas.width/2, 290);
-    ctx.fillText('Cada nivel es más valioso. ¡Intenta llegar al final!', canvas.width/2, 320);
-    ctx.fillText('Límite: 20 segundos por pregunta', canvas.width/2, 350);
-    
-    // Almacenar para interacción
-    categoriesButtons = categories;
-    
-    ctx.textAlign = 'left';
-  }
-  
-  // Dibujar interfaz del juego
-  function drawGame() {
-    if (!currentQuestion) return;
-    
-    // Temporizador
-    ctx.fillStyle = timeLeft <= 5 ? '#f44336' : '#fff';
-    ctx.font = '16px Arial';
-    ctx.textAlign = 'right';
-    ctx.fillText('Tiempo: ' + timeLeft + 's', canvas.width - 20, 60);
-    ctx.textAlign = 'left';
-    
-    // Círculo de letras tipo pasapalabra
-    const centerX = canvas.width / 2;
-    const centerY = 170;
-    const radius = 80;
-    const letters = 'ABCDEFGHIJ';
-    
-    ctx.lineWidth = 2;
-    for (let i = 0; i < letters.length; i++) {
-      const angle = (i / letters.length) * Math.PI * 2 - Math.PI / 2;
-      const x = centerX + radius * Math.cos(angle);
-      const y = centerY + radius * Math.sin(angle);
-      
-      // Resaltar letra actual
-      if (letters[i] === currentQuestion.letter) {
-        ctx.fillStyle = '#4caf50';
-        ctx.beginPath();
-        ctx.arc(x, y, 20, 0, Math.PI * 2);
-        ctx.fill();
-        letterHighlight = {x, y};
-      } else if (i < level - 1) {
-        // Resaltar letras ya respondidas
-        ctx.fillStyle = 'rgba(255,255,255,0.5)';
-        ctx.beginPath();
-        ctx.arc(x, y, 18, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        // Letras pendientes
-        ctx.strokeStyle = 'rgba(255,255,255,0.4)';
-        ctx.beginPath();
-        ctx.arc(x, y, 18, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      
-      // Texto de la letra
-      ctx.fillStyle = letters[i] === currentQuestion.letter ? '#fff' : 'rgba(255,255,255,0.8)';
-      ctx.font = 'bold 16px Arial';
-      ctx.textAlign = 'center';
-      ctx.fillText(letters[i], x, y + 5);
-    }
-    ctx.textAlign = 'left';
-    
-    // Pregunta
-    if (ui && typeof ui.glassPanel === 'function') {
-      ui.glassPanel(ctx, 100, 240, canvas.width - 200, 70);
-    } else {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-      ctx.fillRect(100, 240, canvas.width - 200, 70);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
-      ctx.strokeRect(100, 240, canvas.width - 200, 70);
-    }
-    
-    ctx.fillStyle = '#fff';
-    ctx.font = '18px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText(currentQuestion.question, canvas.width / 2, 280);
-    ctx.textAlign = 'left';
-    
-    // Opciones
-    const optionWidth = (canvas.width - 200) / 3;
-    const optionHeight = 60;
-    const optionY = 350;
-    
-    currentQuestion.options.forEach((option, index) => {
-      const x = 100 + index * optionWidth;
-      
-      // Dibujar botón
-      ctx.fillStyle = 'rgba(255,255,255,0.1)';
-      if (ctx.roundRect) {
-        ctx.beginPath();
-        ctx.roundRect(x, optionY, optionWidth - 10, optionHeight, 10);
-        ctx.fill();
-      } else {
-        ctx.fillRect(x, optionY, optionWidth - 10, optionHeight);
-      }
-      ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-      ctx.strokeRect(x, optionY, optionWidth - 10, optionHeight);
-      
-      // Número de opción
-      ctx.fillStyle = '#4caf50';
-      ctx.font = 'bold 16px Arial';
-      ctx.fillText((index + 1) + '.', x + 10, optionY + 25);
-      
-      // Texto de opción
-      ctx.fillStyle = '#fff';
-      ctx.font = '15px Arial';
-      // Ajustar texto largo
-      let optText = option;
-      if (option.length > 20) {
-        const mid = Math.floor(option.length / 2);
-        const breakPos = option.indexOf(' ', mid);
-        if (breakPos > 0) {
-          const firstLine = option.substring(0, breakPos);
-          const secondLine = option.substring(breakPos + 1);
-          ctx.fillText(firstLine, x + 30, optionY + 25);
-          ctx.fillText(secondLine, x + 30, optionY + 45);
-        } else {
-          ctx.fillText(option, x + 30, optionY + 35);
-        }
-      } else {
-        ctx.fillText(option, x + 30, optionY + 35);
-      }
-      
-      // Almacenar para interacción
-      options[index] = {
-        ...options[index],
-        bounds: {x, y: optionY, width: optionWidth - 10, height: optionHeight}
-      };
-    });
-  }
-  
-  // Dibujar pantalla de juego completado
-  function drawComplete() {
-    if (ui && typeof ui.glassPanel === 'function') {
-      ui.glassPanel(ctx, canvas.width/2 - 200, 170, 400, 200);
-    } else {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-      ctx.fillRect(canvas.width/2 - 200, 170, 400, 200);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
-      ctx.strokeRect(canvas.width/2 - 200, 170, 400, 200);
-    }
-    
-    ctx.fillStyle = '#fff';
-    ctx.font = '24px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('¡Felicidades!', canvas.width/2, 210);
-    
-    ctx.font = '18px Arial';
-    ctx.fillText('Has completado todos los niveles', canvas.width/2, 240);
-    ctx.fillText('Puntuación final: ' + score, canvas.width/2, 270);
-    
-    if (score === high) {
-      ctx.fillStyle = '#ffeb3b';
-      ctx.fillText('¡Nuevo récord!', canvas.width/2, 300);
-    }
-    
-    ctx.fillStyle = '#fff';
-    ctx.font = '16px Arial';
-    ctx.fillText('Pulsa ESPACIO para volver al menú', canvas.width/2, 330);
-    
-    ctx.textAlign = 'left';
-  }
-  
-  // Dibujar pantalla de juego perdido
-  function drawGameOver() {
-    if (ui && typeof ui.glassPanel === 'function') {
-      ui.glassPanel(ctx, canvas.width/2 - 200, 170, 400, 220);
-    } else {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-      ctx.fillRect(canvas.width/2 - 200, 170, 400, 220);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
-      ctx.strokeRect(canvas.width/2 - 200, 170, 400, 220);
-    }
-    
-    ctx.fillStyle = '#fff';
-    ctx.font = '24px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('Juego terminado', canvas.width/2, 210);
-    
-    ctx.font = '18px Arial';
-    ctx.fillText('Llegaste al nivel ' + level + ' de ' + maxLevel, canvas.width/2, 240);
-    ctx.fillText('Puntuación: ' + score, canvas.width/2, 270);
-    
-    // Mostrar dato curioso sobre la pregunta fallada
-    if (currentQuestion && currentQuestion.fact) {
-      ctx.font = '14px Arial';
-      ctx.fillStyle = '#4caf50';
-      ctx.fillText('¿Sabías que? ' + currentQuestion.fact, canvas.width/2, 300);
-    }
-    
-    ctx.fillStyle = '#fff';
-    ctx.font = '16px Arial';
-    ctx.fillText('Pulsa ESPACIO para volver al menú', canvas.width/2, 340);
-    
-    ctx.textAlign = 'left';
-  }
-  
-  // Controladores de eventos
-  let categoriesButtons = [];
-  
-  function handleKey(e) {
-    if (state === 'playing') {
-      if (['1', '2', '3'].includes(e.key)) {
-        selectAnswer(parseInt(e.key) - 1);
-      }
-    } else if ((state === 'complete' || state === 'gameover') && e.key === ' ') {
-      restart();
-    }
-  }
-  
-  function handleClick(e) {
-    const coords = window.GameUtils ? 
-      window.GameUtils.getCanvasCoords(e, canvas) : 
-      { x: e.clientX - canvas.getBoundingClientRect().left, y: e.clientY - canvas.getBoundingClientRect().top };
-    
-    if (state === 'categories') {
-      // Verificar clic en botones de categoría
-      for (const btn of categoriesButtons) {
-        const b = btn.bounds;
-        if (coords.x >= b.x && coords.x <= b.x + b.width && 
-            coords.y >= b.y && coords.y <= b.y + b.height) {
-          selectCategory(btn.id);
-          return;
-        }
-      }
-    } else if (state === 'playing') {
-      // Verificar clic en opciones
-      for (let i = 0; i < options.length; i++) {
-        const opt = options[i];
-        if (opt.bounds && 
-            coords.x >= opt.bounds.x && coords.x <= opt.bounds.x + opt.bounds.width && 
-            coords.y >= opt.bounds.y && coords.y <= opt.bounds.y + opt.bounds.height) {
-          selectAnswer(i);
-          return;
-        }
-      }
-    } else if (state === 'complete' || state === 'gameover') {
-      restart();
-    }
-  }
-  
-  // Registro de eventos
-  const keyListener = e => handleKey(e);
-  const clickListener = e => handleClick(e);
-  window.addEventListener('keydown', keyListener);
-  canvas.addEventListener('click', clickListener);
-  cleanupBag.push(() => {
-    window.removeEventListener('keydown', keyListener);
-    canvas.removeEventListener('click', clickListener);
-    clearInterval(timer);
-    if (animationFrame) cancelAnimationFrame(animationFrame);
-  });
-  
-  // Loop principal
-  function loop() {
-    draw();
-    animationFrame = requestAnimationFrame(loop);
-  }
-  animationFrame = requestAnimationFrame(loop);
-  
-  // Función de limpieza
-  return function cleanup() {
-    window.removeEventListener('keydown', keyListener);
-    canvas.removeEventListener('click', clickListener);
-    clearInterval(timer);
-    if (animationFrame) cancelAnimationFrame(animationFrame);
-  };
-}
 
-window.registerGame = registerGame;
+  return K.start({
+    id: 'quiz', title: 'Quiz de conocimiento',
+    best: { key: 'quizHigh', nameKey: 'quizHighName' },
+    init(g) {
+      const s = { bank: BANK, deck: buildDeck(), idx: 0, score: 0, correct: 0, streak: 0, bestStreak: 0, marks: [] };
+      load(s, g, false);
+      return s;
+    },
+    update(s, dt, g) {
+      s.age += dt;
+      if (s.phase === 'ask') {
+        s.left -= dt;
+        const sec = Math.ceil(s.left);
+        if (s.left <= 5 && sec > 0 && sec !== s.lastTick) { s.lastTick = sec; g.sound.play('tick'); }
+        if (s.left <= 0) { s.left = 0; answer(s, g, -1); }
+      } else {
+        s.fbAge += dt;
+      }
+    },
+    onKey(e, s, g) {
+      const k = e.key;
+      if (s.phase === 'ask') {
+        if (/^[1-4]$/.test(k)) { answer(s, g, Number(k) - 1); return; }
+        const dir = { ArrowLeft: [-1, 0], a: [-1, 0], A: [-1, 0], ArrowRight: [1, 0], d: [1, 0], D: [1, 0], ArrowUp: [0, -1], w: [0, -1], W: [0, -1], ArrowDown: [0, 1], s: [0, 1], S: [0, 1] }[k];
+        if (dir) { moveSel(s, dir[0], dir[1]); g.sound.play('click'); return; }
+        if ((k === 'Enter' || k === ' ') && s.sel >= 0) answer(s, g, s.sel);
+      } else if (k === 'Enter' || k === ' ') {
+        next(s, g);
+      }
+    },
+    onPointer(type, x, y, s, g) {
+      if (type !== 'down' || s.phase !== 'ask') return;
+      for (let i = 0; i < 4; i++) if (inRect(x, y, ansRect(i))) { answer(s, g, i); return; }
+    },
+    render(ctx, s, g) {
+      A.bg(ctx, s.q.cat.bg, g.t);
+      drawMascot(ctx, s, g);
+      drawProgress(ctx, s);
+      drawCard(ctx, s);
+      for (let i = 0; i < 4; i++) drawAnswer(ctx, s, g, i);
+      drawBottom(ctx, s, g);
+      g.ui.hud({ score: s.score, level: `Pregunta ${s.idx + 1}/${TOTAL}`, time: s.left, best: g.bestValue || undefined });
+    }
+  });
+};

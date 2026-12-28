@@ -1,883 +1,383 @@
-// script-teclado-rapido.js
-// Juego: Teclado Rápido - OCR (Obstacle Course Race) para aprender el teclado
+// Teclado rápido · estrellas fugaces amistosas caen del cielo con una letra o una palabra.
+// Escríbela antes de que la estrella toque el suelo: 8 niveles, combos y 3 vidas (corazones).
+window.registerGame = function () {
+  const K = GameKit, A = K.art;
 
-function registerGame() {
-  'use strict';
-
-  const canvas = document.getElementById('gameCanvas');
-  const ctx = canvas.getContext('2d');
-  canvas.width = 800;
-  canvas.height = 500;
-
-  // ── Constantes ─────────────────────────────────────────────────────────────
-  const W = canvas.width;
-  const H = canvas.height;
-  const GROUND_Y = H - 80;
-  const PLAYER_W = 36;
-  const PLAYER_H = 56;
-  const GRAVITY = 0.55;
-  const JUMP_VY = -13;
-  const SLIDE_H = 28; // altura agachado
+  const GROUND = 418;        // el suelo: si el rótulo de una estrella llega aquí, se pierde una vida
+  const BOT = 75;            // distancia entre el centro de la estrella y el borde inferior de su rótulo
+  const SPAWN_Y = 108;
+  const QUOTA = 10;          // estrellas por nivel
   const MAX_LIVES = 3;
-  const POINTS_CORRECT = 10;
-  const POINTS_WRONG = -5;
-  const COMBO_BONUS = 5;
+  const LEVELS = 8;
+  const COLORS = [
+    ['#ffd23f', '#e09f00'], ['#ff8fab', '#d6336c'], ['#74d7ff', '#1c7ed6'],
+    ['#8ce99a', '#2f9e44'], ['#c3a6ff', '#7048e8'], ['#ffa94d', '#d9480f']
+  ];
+  const PRAISE = ['¡Genial!', '¡Muy bien!', '¡Fantástico!', '¡Así se hace!', '¡Qué rápido!', '¡Increíble!', '¡Bravo!'];
+  const SUBS = [
+    '¡Atrapa las estrellas fugaces!', 'Aparecen letras nuevas', '¡Llegan las palabras cortas!', '¡Más palabras!',
+    'Cada vez más rápido', '¡Palabras más largas!', '¡Casi todo son palabras!', '¡Último nivel! ¡Tú puedes!'
+  ];
+  const norm = ch => (ch === 'ñ' || ch === 'Ñ' ? 'ñ' : K.noAccent(ch));
+  const ALPHABET = 'abcdefghijklmnñopqrstuvwxyz'.split('');
 
-  // Teclas por nivel (se van desbloqueando)
-  const OBSTACLE_TYPES = {
-    jump:  { key: ' ',       label: 'ESPACIO', color: '#1976d2', emoji: '⬆️', desc: 'Saltar'    },
-    slide: { key: 'Shift',   label: 'SHIFT',   color: '#388e3c', emoji: '⬇️', desc: 'Agacharse' },
-    grab:  { key: 'e',       label: 'E',       color: '#f57f17', emoji: '✋', desc: 'Agarrar'   },
-    climb: { key: 'q',       label: 'Q',       color: '#7b1fa2', emoji: '🧗', desc: 'Trepar'    }
-  };
+  // Parámetros de cada nivel (índice = nivel - 1).
+  const SPEED = l => 30 + 6 * (l - 1);
+  const INTERVAL = l => Math.max(1.25, 3 - 0.25 * (l - 1));
+  const MAXON = [2, 3, 3, 4, 4, 4, 5, 5];
+  const PWORD = [0, 0, 0.3, 0.5, 0.7, 0.85, 1, 1];
+  const WMIN = [3, 3, 3, 3, 4, 4, 4, 5];
+  const WMAX = [3, 3, 4, 5, 5, 6, 7, 8];
+  const lettersFor = l => (l === 1 ? 'asdfjklñ'.split('') : l === 2 ? 'asdfghjklñeiour'.split('') : ALPHABET);
 
-  // Velocidad base y cómo crece por nivel
-  function levelSpeed(lvl) { return 3.5 + (lvl - 1) * 0.6; }
-  // Intervalo de generación de obstáculos (ms) — decrece con nivel
-  function spawnInterval(lvl) { return Math.max(1600, 2800 - (lvl - 1) * 200); }
-
-  // Tipos disponibles según el nivel
-  function availableTypes(lvl) {
-    if (lvl === 1) return ['jump'];
-    if (lvl === 2) return ['jump', 'slide'];
-    if (lvl === 3) return ['jump', 'slide', 'grab'];
-    return ['jump', 'slide', 'grab', 'climb'];
+  let WORDS = null;
+  function wordPool() {
+    if (!WORDS) {
+      const d = (K.data && K.data.palabras) || {};
+      WORDS = [...(d.cortas || []), ...(d.medias || []), ...(d.largas || [])].filter(w => /^[a-záéíóúüñ]+$/i.test(w));
+    }
+    return WORDS;
   }
 
-  // ── Estado del juego ────────────────────────────────────────────────────────
-  let state; // 'intro' | 'playing' | 'levelComplete' | 'gameOver'
-  let score, combo, maxCombo, lives, level, highScore;
-  let bgOffset, obstacleTimer, gameSpeed;
-  let levelCompleteTimer;
-  let lastTime;
-  let animId;
-
-  // ── Clases ──────────────────────────────────────────────────────────────────
-
-  class Player {
-    constructor() { this.reset(); }
-
-    reset() {
-      this.x = 100;
-      this.y = GROUND_Y - PLAYER_H;
-      this.vy = 0;
-      this.onGround = true;
-      this.sliding = false;
-      this.grabbing = false;
-      this.grabY = 0;
-      this.climbing = false;
-      this.climbY = 0;
-      this.w = PLAYER_W;
-      this.h = PLAYER_H;
-      this.hitFlash = 0;   // frames de parpadeo al recibir daño
-      this.actionAnim = 0; // frames de animación de acción correcta
-      this.actionColor = '#fff';
+  function makeItem(s, level) {
+    const taken = new Set(s.items.filter(i => i.state === 'fall').map(i => i.keys[0]));
+    let text = null;
+    if (Math.random() < PWORD[level - 1]) {
+      const pool = wordPool().filter(w => w.length >= WMIN[level - 1] && w.length <= WMAX[level - 1] && !taken.has(norm(w[0])) && !s.items.some(i => i.text === w));
+      if (pool.length) text = K.pick(pool);
     }
-
-    update(keys) {
-      if (this.hitFlash > 0) this.hitFlash--;
-      if (this.actionAnim > 0) this.actionAnim--;
-
-      // Gravedad normal (salvo grab/climb)
-      if (!this.grabbing && !this.climbing) {
-        this.vy += GRAVITY;
-        this.y += this.vy;
-      }
-
-      // Suelo
-      if (this.y >= GROUND_Y - this.h) {
-        this.y = GROUND_Y - this.h;
-        this.vy = 0;
-        this.onGround = true;
-        this.sliding = false;
-      } else {
-        this.onGround = false;
-      }
-
-      // Actualizar h según estado
-      this.h = this.sliding ? SLIDE_H : PLAYER_H;
-      if (this.sliding) {
-        this.y = GROUND_Y - SLIDE_H;
-      }
+    if (!text) {
+      const free = lettersFor(level).filter(l => !taken.has(l));
+      if (!free.length) return null;
+      text = K.pick(free);
     }
-
-    jump()  { if (this.onGround) { this.vy = JUMP_VY; this.onGround = false; } }
-    slide() { if (this.onGround) { this.sliding = true; } }
-    grab(barY) {
-      this.grabbing = true;
-      this.grabY = barY;
-      this.y = barY - 16;
-      this.vy = 0;
-    }
-    releaseGrab() {
-      if (this.grabbing) { this.grabbing = false; this.vy = JUMP_VY * 0.4; }
-    }
-    startClimb(wallX) {
-      this.climbing = true;
-      this.climbY = this.y;
-      this.x = wallX - this.w;
-    }
-    finishClimb() {
-      this.climbing = false;
-      this.y = this.climbY - PLAYER_H * 2;
-      this.vy = 0;
-    }
-
-    draw(ctx) {
-      ctx.save();
-      // Parpadeo rojo al recibir daño
-      if (this.hitFlash > 0 && Math.floor(this.hitFlash / 3) % 2 === 0) {
-        ctx.globalAlpha = 0.3;
-      }
-      const ph = this.sliding ? SLIDE_H : PLAYER_H;
-      const py = GROUND_Y - ph;
-      const px = this.x;
-
-      // Cuerpo
-      ctx.fillStyle = this.hitFlash > 0 ? '#f44336' : '#1565c0';
-      ctx.beginPath();
-      ctx.roundRect(px, py, PLAYER_W, ph, 6);
-      ctx.fill();
-
-      // Cara
-      if (!this.sliding) {
-        ctx.fillStyle = '#ffe0b2';
-        ctx.beginPath();
-        ctx.ellipse(px + PLAYER_W / 2, py + 14, 11, 12, 0, 0, Math.PI * 2);
-        ctx.fill();
-        // Ojos
-        ctx.fillStyle = '#333';
-        ctx.fillRect(px + PLAYER_W / 2 - 6, py + 10, 4, 4);
-        ctx.fillRect(px + PLAYER_W / 2 + 2, py + 10, 4, 4);
-        // Boca
-        ctx.strokeStyle = '#333';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(px + PLAYER_W / 2, py + 18, 4, 0, Math.PI);
-        ctx.stroke();
-      }
-
-      // Anim de acción correcta: aro de luz
-      if (this.actionAnim > 0) {
-        ctx.strokeStyle = this.actionColor;
-        ctx.lineWidth = 3;
-        ctx.globalAlpha = this.actionAnim / 20;
-        ctx.beginPath();
-        ctx.ellipse(px + PLAYER_W / 2, py + ph / 2, PLAYER_W * 1.1 + (20 - this.actionAnim) * 1.5,
-          ph * 0.6 + (20 - this.actionAnim), 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    getBounds() {
-      const ph = this.sliding ? SLIDE_H : PLAYER_H;
-      const py = GROUND_Y - ph;
-      return { x: this.x, y: py, w: PLAYER_W, h: ph };
-    }
+    const [c1, c2] = COLORS[s.colorIdx++ % COLORS.length];
+    return {
+      text, keys: [...text].map(norm), typed: 0, x: 0, y: SPAWN_Y, age: 0, state: 'fall', phase: K.rnd(6.3), shake: 0, flash: 0,
+      c1, c2, vy: SPEED(level) * (text.length > 1 ? 0.8 : 1), isWord: text.length > 1
+    };
   }
 
-  class Obstacle {
-    constructor(type, lvl) {
-      this.type = type;
-      this.info = OBSTACLE_TYPES[type];
-      this.x = W + 60;
-      this.passed = false;
-      this.triggered = false; // jugador pulsó tecla mientras estaba activo
-      this.active = false;    // el obstáculo está en zona de interacción
-      this.missed = false;    // pasó sin interacción
-
-      // Geometría según tipo
-      switch (type) {
-        case 'jump':
-          // Valla en el suelo
-          this.y = GROUND_Y - 55;
-          this.w = 28;
-          this.h = 55;
-          break;
-        case 'slide':
-          // Barra baja sobre el suelo
-          this.y = GROUND_Y - 60;
-          this.w = 60;
-          this.h = 20;
-          break;
-        case 'grab':
-          // Barra colgante
-          this.y = GROUND_Y - 160;
-          this.w = 80;
-          this.h = 14;
-          break;
-        case 'climb':
-          // Pared
-          this.y = GROUND_Y - 130;
-          this.w = 30;
-          this.h = 130;
-          break;
-      }
-    }
-
-    update(speed) {
-      this.x -= speed;
-      // Zona activa: cuando el obstáculo está cerca del jugador (±70px)
-      this.active = Math.abs(this.x - 110) < 70;
-    }
-
-    isOffScreen() { return this.x + this.w < -20; }
-
-    draw(ctx) {
-      const info = this.info;
-      ctx.save();
-
-      // Indicador de tecla sobre el obstáculo (si no ha pasado)
-      if (!this.passed && this.x > 60) {
-        const labelX = this.x + this.w / 2;
-        const labelY = this.y - 38;
-        // Fondo de la etiqueta
-        ctx.fillStyle = this.active ? info.color : 'rgba(0,0,0,0.55)';
-        ctx.beginPath();
-        ctx.roundRect(labelX - 36, labelY - 18, 72, 26, 8);
-        ctx.fill();
-        // Texto de la tecla
-        ctx.fillStyle = '#fff';
-        ctx.font = 'bold 14px Arial';
-        ctx.textAlign = 'center';
-        ctx.fillText(info.label, labelX, labelY - 1);
-        // Emoji
-        ctx.font = '16px Arial';
-        ctx.fillText(info.emoji, labelX, this.y - 12);
-      }
-
-      switch (this.type) {
-        case 'jump':
-          // Valla con rayas
-          ctx.fillStyle = '#d32f2f';
-          ctx.fillRect(this.x, this.y, this.w, this.h);
-          ctx.fillStyle = '#fff';
-          for (let i = 0; i < 3; i++) {
-            ctx.fillRect(this.x, this.y + i * 18 + 4, this.w, 8);
-          }
-          break;
-        case 'slide':
-          // Barra baja con soporte
-          ctx.fillStyle = '#ef6c00';
-          ctx.fillRect(this.x - 5, this.y + this.h, 10, GROUND_Y - this.y - this.h);
-          ctx.fillRect(this.x + this.w - 5, this.y + this.h, 10, GROUND_Y - this.y - this.h);
-          ctx.fillStyle = '#ff9800';
-          ctx.fillRect(this.x, this.y, this.w, this.h);
-          break;
-        case 'grab':
-          // Barra colgante con soporte
-          ctx.strokeStyle = '#555';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(this.x + this.w / 2, 0);
-          ctx.lineTo(this.x + this.w / 2, this.y);
-          ctx.stroke();
-          ctx.fillStyle = '#9c27b0';
-          ctx.beginPath();
-          ctx.roundRect(this.x, this.y, this.w, this.h, 7);
-          ctx.fill();
-          // Brillos
-          ctx.fillStyle = 'rgba(255,255,255,0.3)';
-          ctx.fillRect(this.x + 6, this.y + 3, this.w - 12, 4);
-          break;
-        case 'climb':
-          // Pared con peldaños
-          ctx.fillStyle = '#795548';
-          ctx.fillRect(this.x, this.y, this.w, this.h);
-          ctx.fillStyle = '#a1887f';
-          for (let i = 0; i < 4; i++) {
-            ctx.fillRect(this.x + 4, this.y + i * 30 + 10, this.w - 8, 10);
-          }
-          break;
-      }
-      ctx.restore();
-    }
-
-    getBounds() {
-      return { x: this.x, y: this.y, w: this.w, h: this.h };
-    }
+  function pillWidth(ctx, it) {
+    ctx.save(); ctx.font = `700 ${it.isWord ? 26 : 30}px ${K.FONT}`;
+    const w = ctx.measureText(it.text.toUpperCase()).width + 30;
+    ctx.restore();
+    return Math.max(52, w);
   }
 
-  class Game {
-    constructor() {
-      this.player = new Player();
-      this.obstacles = [];
-      this.particles = [];
-      this.messages = [];
-    }
-
-    reset(keepLevel) {
-      score = keepLevel ? score : 0;
-      combo = 0;
-      maxCombo = 0;
-      lives = MAX_LIVES;
-      level = keepLevel ? level : 1;
-      highScore = Number(localStorage.getItem('tecladoRapidoHigh') || 0);
-      bgOffset = 0;
-      obstacleTimer = 0;
-      gameSpeed = levelSpeed(level);
-      this.player.reset();
-      this.obstacles = [];
-      this.particles = [];
-      this.messages = [];
-      state = 'playing';
-    }
-
-    // Genera el siguiente obstáculo con tipo aleatorio del nivel actual
-    spawnObstacle() {
-      const types = availableTypes(level);
-      const type = types[Math.floor(Math.random() * types.length)];
-      this.obstacles.push(new Obstacle(type, level));
-    }
-
-    addParticles(x, y, color, count) {
-      for (let i = 0; i < count; i++) {
-        this.particles.push({
-          x, y,
-          vx: (Math.random() - 0.5) * 6,
-          vy: (Math.random() - 0.5) * 6 - 2,
-          alpha: 1,
-          r: Math.random() * 5 + 3,
-          color
-        });
+  function spawn(s, g) {
+    const it = makeItem(s, s.level);
+    if (!it) return false;
+    const w = pillWidth(g.ctx, it);
+    for (let tries = 0; tries < 24; tries++) {
+      const x = K.rnd(w / 2 + 24, K.W - w / 2 - 24);
+      const clash = s.items.some(o => o.state === 'fall' && o.y < 230 && Math.abs(o.x - x) < (o.w + w) / 2 + 20);
+      if (!clash) {
+        it.x = x; it.w = w; s.items.push(it); s.spawned++;
+        return true;
       }
     }
+    return false;
+  }
 
-    addMessage(text, color) {
-      this.messages.push({ text, color, y: GROUND_Y - PLAYER_H - 60, alpha: 1, x: 140 });
+  const ordered = s => s.items.filter(i => i.state === 'fall').sort((a, b) => b.y - a.y);
+
+  function complete(s, g, it) {
+    it.state = 'pop'; it.age = 0;
+    if (s.locked === it) s.locked = null;
+    s.combo++; s.bestCombo = Math.max(s.bestCombo, s.combo);
+    const mult = 1 + Math.min(4, Math.floor(s.combo / 5));
+    const pts = it.keys.length * 10 * mult;
+    s.score += pts; s.cheer = 0.8; s.sad = 0;
+    g.sound.play(it.isWord ? 'good' : 'pop');
+    const colors = [it.c1, it.c2, '#ffffff', '#ffd23f'];
+    g.fx.burst(it.x, it.y, { count: 22, colors, speed: 110 });
+    let label = `+${pts}`;
+    if (s.combo % 5 === 0) {
+      label = `🔥 ¡Racha de ${s.combo}! +${pts}`;
+      s.wow = 1.1; g.sound.play('great');
+    } else if (Math.random() < 0.4) label = `${K.pick(PRAISE)} +${pts}`;
+    g.fx.float(Math.min(K.W - 110, Math.max(110, it.x)), it.y - 24, label, '#fff', 28);
+    for (let i = 0; i < 3; i++) s.flyers.push({ x: it.x, y: it.y, t: -i * 0.08 });
+  }
+
+  function advance(s, g, it) {
+    it.typed++; it.flash = 0.18; s.hits++; s.nTry = 0;
+    g.sound.play('tick');
+    g.fx.burst(it.x, it.y + 56, { count: 4, speed: 40, life: 0.45, size: 6, gravity: 80, colors: ['#ffffff', it.c1] });
+    if (it.typed >= it.keys.length) complete(s, g, it);
+  }
+
+  function wrong(s, g, it) {
+    s.errors++; s.combo = 0; s.sad = 0.55;
+    g.sound.play('bad');
+    if (it) it.shake = 0.35;
+    const at = it || { x: s.catX, y: 330 };
+    g.fx.float(Math.min(K.W - 60, Math.max(60, at.x)), at.y + 24, K.pick(['¡Ojo!', '¡Casi!', '¡Uy!']), '#ffb4a8', 26);
+  }
+
+  function press(s, g, k) {
+    const live = ordered(s);
+    let it = s.locked && s.locked.state === 'fall' ? s.locked : null;
+    if (it) {
+      const want = it.keys[it.typed];
+      if (k === want || (want === 'ñ' && k === 'n' && ++s.nTry > 1)) return advance(s, g, it);
+      const other = live.find(o => o !== it && o.typed === 0 && o.keys[0] === k);
+      if (other) { it.typed = 0; s.locked = other; return advance(s, g, other); }
+      return wrong(s, g, it);
     }
+    const cand = live.find(o => o.keys[0] === k) || (k === 'n' && live.find(o => o.keys[0] === 'ñ') && ++s.nTry > 1 ? live.find(o => o.keys[0] === 'ñ') : null);
+    if (cand) { s.locked = cand; return advance(s, g, cand); }
+    wrong(s, g, null);
+  }
 
-    handleKey(key) {
-      if (state !== 'playing') return;
+  function miss(s, g, it) {
+    it.state = 'splat'; it.age = 0;
+    if (s.locked === it) s.locked = null;
+    s.lives--; s.combo = 0; s.sad = 1.1; s.missed++;
+    g.sound.play('bad');
+    g.fx.shake(5, 0.3);
+    g.fx.burst(it.x, GROUND, { count: 14, colors: ['#b197fc', '#8f7bd6', '#ffe066'], speed: 70, gravity: 260, life: 0.8 });
+    g.fx.float(Math.min(K.W - 70, Math.max(70, it.x)), GROUND - 70, s.lives > 0 ? '¡Ay! 💔' : '¡Oh!', '#ffb4a8', 30);
+    if (s.lives <= 0) endGame(s, g, false);
+  }
 
-      // R siempre reinicia
-      if (key === 'r' || key === 'R') {
-        this.reset(false);
-        return;
-      }
+  const accuracy = s => (s.hits + s.errors ? Math.round(100 * s.hits / (s.hits + s.errors)) : 100);
 
-      // Buscar obstáculo activo
-      const active = this.obstacles.find(o => o.active && !o.triggered);
-      if (!active) {
-        // Pulsó en el vacío — penar sólo si hay un obstáculo cercano que no se ha activado
-        return;
-      }
+  function endGame(s, g, win) {
+    if (s.over) return;
+    s.over = true;
+    let stars;
+    if (win) { s.score += s.lives * 50; stars = s.lives >= 2 ? 3 : 2; }
+    else stars = s.level >= 6 ? 2 : s.level >= 3 ? 1 : 0;
+    g.finish({
+      title: win ? '¡Campeón del teclado!' : '¡Casi lo logras!',
+      subtitle: win ? '¡Has atrapado todas las estrellas!' : `Llegaste al nivel ${s.level} de ${LEVELS}.`,
+      stars, score: s.score, scoreLabel: 'Puntos',
+      stats: [['Mejor racha', `${s.bestCombo}  ·  Precisión ${accuracy(s)} %`]], win: stars > 0
+    });
+  }
 
-      const correctKey = active.info.key;
-      const pressed = key;
+  function startLevel(s, g, first) {
+    s.spawned = 0; s.spawnIn = 1.5; s.locked = null;
+    s.banner = { text: `Nivel ${s.level}`, sub: SUBS[s.level - 1], t: 0 };
+    s.hint = s.level === 1 ? 'Escribe la letra de la estrella' : s.level === 3 ? 'Escribe la palabra letra a letra' : '';
+    s.hintT = s.hint ? 5 : 0;
+    if (!first) { g.sound.play('great'); g.fx.burst(K.W / 2, 200, { count: 26, speed: 150 }); }
+    g.say(`Nivel ${s.level}. ${SUBS[s.level - 1]}`);
+  }
 
-      let correct = false;
-      if (correctKey === ' ' && pressed === ' ') correct = true;
-      else if (correctKey === 'Shift' && (pressed === 'Shift')) correct = true;
-      else if (correctKey === 'e' && (pressed === 'e' || pressed === 'E')) correct = true;
-      else if (correctKey === 'q' && (pressed === 'q' || pressed === 'Q')) correct = true;
-
-      active.triggered = true;
-
-      if (correct) {
-        // Acción correcta
-        score += POINTS_CORRECT;
-        combo++;
-        if (combo > maxCombo) maxCombo = combo;
-        if (combo > 1) {
-          score += (combo - 1) * COMBO_BONUS;
-          this.addMessage(`¡Combo x${combo}! +${(combo - 1) * COMBO_BONUS}`, '#ffd600');
-        } else {
-          this.addMessage(`+${POINTS_CORRECT}`, active.info.color);
-        }
-        // Efecto visual
-        this.player.actionAnim = 20;
-        this.player.actionColor = active.info.color;
-        this.addParticles(120, GROUND_Y - PLAYER_H / 2, active.info.color, 12);
-        active.passed = true;
-        // Ejecutar la acción del jugador
-        this._doPlayerAction(active.type, active);
-      } else {
-        // Tecla incorrecta
-        score += POINTS_WRONG;
-        combo = 0;
-        lives--;
-        this.player.hitFlash = 22;
-        this.addMessage(`-${Math.abs(POINTS_WRONG)} Tecla incorrecta`, '#f44336');
-        this.addParticles(120, GROUND_Y - PLAYER_H / 2, '#f44336', 8);
-        if (lives <= 0) {
-          this._checkHighScore();
-          state = 'gameOver';
-        }
-      }
+  function levelDone(s, g) {
+    if (s.level >= LEVELS) { endGame(s, g, true); return; }
+    if ((s.level === 3 || s.level === 6) && s.lives < MAX_LIVES) {
+      s.lives++;
+      g.fx.float(K.W / 2, 330, '❤️ ¡Vida extra!', '#ffd6e0', 34);
     }
+    s.level++;
+    startLevel(s, g, false);
+  }
 
-    _doPlayerAction(type, obs) {
-      switch (type) {
-        case 'jump':  this.player.jump(); break;
-        case 'slide': this.player.slide(); break;
-        case 'grab':  this.player.grab(obs.y); break;
-        case 'climb': this.player.startClimb(obs.x); break;
-      }
+  // ---------- dibujo ----------
+  function starPath(ctx, R, r) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const rad = i % 2 ? r : R, a = -Math.PI / 2 + i * Math.PI / 5;
+      ctx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rad, Math.sin(a) * rad);
     }
+    ctx.closePath();
+  }
 
-    _checkHighScore() {
-      if (score > highScore) {
-        highScore = score;
-        localStorage.setItem('tecladoRapidoHigh', String(highScore));
-        localStorage.setItem('tecladoRapidoHighName', localStorage.getItem('playerName') || '');
-      }
+  function drawStar(ctx, it, s, vt) {
+    const danger = it.state === 'fall' && it.y + BOT > GROUND - 85;
+    const locked = s.locked === it;
+    let sc = 1, alpha = Math.min(1, it.age / 0.35 + 0.15), dx = 0;
+    if (it.state === 'pop') { const k = it.age / 0.45; sc = 1 + 0.7 * k; alpha = 1 - k; }
+    if (it.state === 'splat') { const k = it.age / 0.6; sc = 1 - 0.3 * k; alpha = 1 - k; }
+    if (it.shake > 0) dx = Math.sin(it.shake * 60) * 5;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, alpha);
+    ctx.translate(it.x + dx, it.y);
+    // estela
+    const tail = ctx.createLinearGradient(0, -8, 0, -92);
+    tail.addColorStop(0, it.c1); tail.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.globalAlpha = Math.max(0, alpha) * 0.55;
+    ctx.fillStyle = tail;
+    ctx.beginPath(); ctx.moveTo(-16, -12); ctx.lineTo(16, -12); ctx.lineTo(3, -92); ctx.lineTo(-3, -92); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = Math.max(0, alpha);
+    for (let i = 0; i < 3; i++) {
+      const ty = -36 - i * 22, tx = Math.sin(vt * 5 + it.phase + i * 2) * 14;
+      ctx.fillStyle = i % 2 ? '#ffffff' : it.c1;
+      ctx.globalAlpha = Math.max(0, alpha) * (0.8 - i * 0.2);
+      ctx.beginPath(); ctx.arc(tx, ty, 4 - i, 0, K.TAU); ctx.fill();
     }
-
-    update(dt) {
-      if (state !== 'playing') return;
-
-      bgOffset = (bgOffset + gameSpeed * 0.5) % W;
-
-      // Timer obstáculos
-      obstacleTimer += dt;
-      if (obstacleTimer >= spawnInterval(level)) {
-        obstacleTimer = 0;
-        this.spawnObstacle();
-      }
-
-      // Actualizar player
-      this.player.update();
-
-      // Si el jugador está agarrado y ya pasó el obstáculo, soltar
-      if (this.player.grabbing) {
-        const grabObs = this.obstacles.find(o => o.type === 'grab' && o.triggered);
-        if (grabObs) {
-          grabObs.x -= gameSpeed;
-          this.player.x = grabObs.x + grabObs.w / 2 - PLAYER_W / 2;
-          if (grabObs.x + grabObs.w < this.player.x - 40) {
-            this.player.releaseGrab();
-          }
-        }
-      }
-
-      // Si el jugador está trepando, animar subida
-      if (this.player.climbing) {
-        this.player.y -= 3;
-        if (this.player.y <= this.player.climbY - PLAYER_H * 2) {
-          this.player.finishClimb();
-        }
-      }
-
-      // Actualizar obstáculos
-      for (const obs of this.obstacles) {
-        obs.update(gameSpeed);
-        // Si el obstáculo pasó al jugador sin que se haya interactuado: fallo silencioso
-        if (!obs.triggered && !obs.missed && obs.x + obs.w < this.player.x - 10) {
-          obs.missed = true;
-          // Solo penalizar si el obstáculo estaba activo (en zona de interacción)
-          score += POINTS_WRONG;
-          lives--;
-          combo = 0;
-          this.player.hitFlash = 22;
-          this.addMessage('¡Tecla perdida! -5', '#ff7043');
-          if (lives <= 0) {
-            this._checkHighScore();
-            state = 'gameOver';
-            return;
-          }
-        }
-      }
-      this.obstacles = this.obstacles.filter(o => !o.isOffScreen());
-
-      // Partículas
-      for (const p of this.particles) {
-        p.x += p.vx; p.y += p.vy; p.vy += 0.2; p.alpha -= 0.04;
-      }
-      this.particles = this.particles.filter(p => p.alpha > 0);
-
-      // Mensajes flotantes
-      for (const m of this.messages) {
-        m.y -= 1.2; m.alpha -= 0.025;
-      }
-      this.messages = this.messages.filter(m => m.alpha > 0);
-
-      // Avance de puntuación → cambio de nivel cada 200 pts (máx nivel 4)
-      const newLevel = Math.min(4, 1 + Math.floor(score / 200));
-      if (newLevel > level) {
-        level = newLevel;
-        gameSpeed = levelSpeed(level);
-        levelCompleteTimer = 180; // ~3 seg a 60fps
-        state = 'levelComplete';
-      }
-    }
-
-    drawBG() {
-      // Cielo degradado
-      const grad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
-      grad.addColorStop(0, '#87ceeb');
-      grad.addColorStop(1, '#e0f7fa');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, W, GROUND_Y);
-      if (window.GameUI) GameUI.scenery(ctx, 'teclado-rapido');
-
-      // Nubes en movimiento
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      const cloudPositions = [60, 220, 420, 620];
-      cloudPositions.forEach((cx, i) => {
-        const ox = ((cx - bgOffset * 0.3 * (i % 2 === 0 ? 1 : 0.7)) % (W + 120) + W + 120) % (W + 120) - 60;
-        ctx.beginPath();
-        ctx.ellipse(ox, 60 + i * 22, 55, 22, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.ellipse(ox + 35, 52 + i * 22, 38, 18, 0, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      // Decoraciones de fondo (árboles/colinas)
-      ctx.fillStyle = '#4caf50';
-      const treeXs = [80, 280, 500, 720];
-      treeXs.forEach((tx, i) => {
-        const ox = ((tx - bgOffset * 0.6) % (W + 80) + W + 80) % (W + 80) - 40;
-        // Tronco
-        ctx.fillStyle = '#795548';
-        ctx.fillRect(ox - 5, GROUND_Y - 55, 10, 30);
-        // Copa
-        ctx.fillStyle = '#388e3c';
-        ctx.beginPath();
-        ctx.moveTo(ox, GROUND_Y - 95);
-        ctx.lineTo(ox - 22, GROUND_Y - 48);
-        ctx.lineTo(ox + 22, GROUND_Y - 48);
-        ctx.closePath();
-        ctx.fill();
-      });
-
-      // Suelo
-      ctx.fillStyle = '#8d6e63';
-      ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
-      ctx.fillStyle = '#a5d6a7';
-      ctx.fillRect(0, GROUND_Y, W, 12);
-
-      // Líneas de movimiento del suelo
-      ctx.strokeStyle = 'rgba(0,0,0,0.1)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([20, 30]);
-      ctx.beginPath();
-      const lineOffset = bgOffset % 50;
-      for (let lx = -50 + lineOffset; lx < W + 50; lx += 50) {
-        ctx.moveTo(lx, GROUND_Y + 6);
-        ctx.lineTo(lx + 20, GROUND_Y + 6);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-
-    drawHUD() {
-      // Panel superior
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.beginPath();
-      ctx.roundRect(8, 8, 220, 54, 10);
-      ctx.fill();
-
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 16px Arial';
-      ctx.textAlign = 'left';
-      ctx.fillText(`Puntos: ${score}`, 18, 30);
-      ctx.fillText(`Nivel: ${level}  Combo: x${combo}`, 18, 52);
-
-      // Vidas
-      for (let i = 0; i < MAX_LIVES; i++) {
-        ctx.fillStyle = i < lives ? '#f44336' : '#555';
-        ctx.font = '20px Arial';
-        ctx.textAlign = 'left';
-        ctx.fillText('❤️', W - 38 - i * 32, 32);
-      }
-
-      // Récord
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
-      ctx.beginPath();
-      ctx.roundRect(W - 160, 44, 150, 24, 8);
-      ctx.fill();
-      ctx.fillStyle = '#ffd600';
-      ctx.font = '13px Arial';
-      ctx.textAlign = 'right';
-      ctx.fillText(`🏆 Récord: ${highScore}`, W - 10, 61);
-    }
-
-    drawLegend() {
-      // Leyenda de teclas en la parte inferior derecha
-      const types = availableTypes(level);
-      const boxW = 170;
-      const boxH = types.length * 22 + 14;
-      const bx = W - boxW - 8;
-      const by = H - boxH - 8;
-
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.beginPath();
-      ctx.roundRect(bx, by, boxW, boxH, 10);
-      ctx.fill();
-
-      ctx.textAlign = 'left';
-      types.forEach((t, i) => {
-        const info = OBSTACLE_TYPES[t];
-        ctx.fillStyle = info.color;
-        ctx.font = 'bold 13px Arial';
-        ctx.fillText(`${info.emoji} ${info.label}: ${info.desc}`, bx + 10, by + 20 + i * 22);
+    ctx.globalAlpha = Math.max(0, alpha);
+    // cuerpo
+    ctx.rotate(Math.sin(s.clock * 2 + it.phase) * 0.12);
+    ctx.scale(sc, sc);
+    if (locked) { ctx.shadowColor = '#fff6a8'; ctx.shadowBlur = 24; }
+    starPath(ctx, 32, 17);
+    const body = ctx.createRadialGradient(-6, -8, 4, 0, 0, 34);
+    body.addColorStop(0, K.shade(it.c1, 0.5)); body.addColorStop(1, it.c1);
+    ctx.fillStyle = body; ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.lineJoin = 'round'; ctx.lineWidth = 6; ctx.strokeStyle = it.c2; ctx.stroke();
+    // cara
+    const dead = it.state === 'splat';
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2b2f4a'; ctx.lineWidth = 2;
+    if (dead) {
+      ctx.lineWidth = 3; ctx.lineCap = 'round';
+      [-9, 9].forEach(ex => { ctx.beginPath(); ctx.moveTo(ex - 4, -6); ctx.lineTo(ex + 4, 2); ctx.moveTo(ex + 4, -6); ctx.lineTo(ex - 4, 2); ctx.stroke(); });
+    } else {
+      [-9, 9].forEach(ex => {
+        ctx.beginPath(); ctx.arc(ex, -3, danger || locked ? 6.5 : 5.5, 0, K.TAU); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#2b2f4a'; ctx.beginPath(); ctx.arc(ex + (locked ? 0 : 1), -2 + (danger ? 1 : 0), 2.6, 0, K.TAU); ctx.fill(); ctx.fillStyle = '#fff';
       });
     }
+    ctx.strokeStyle = '#2b2f4a'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath();
+    if (dead) { ctx.moveTo(-6, 12); ctx.quadraticCurveTo(0, 6, 6, 12); }
+    else if (danger) { ctx.moveTo(-6, 13); ctx.quadraticCurveTo(0, 7, 6, 13); }
+    else if (locked || it.flash > 0) { ctx.arc(0, 8, 6, 0, Math.PI); ctx.fillStyle = '#c92a4b'; ctx.fill(); ctx.beginPath(); ctx.arc(0, 8, 6, 0, Math.PI); }
+    else { ctx.arc(0, 6, 7, 0.15 * Math.PI, 0.85 * Math.PI); }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,120,140,.55)';
+    ctx.beginPath(); ctx.arc(-18, 6, 4, 0, K.TAU); ctx.arc(18, 6, 4, 0, K.TAU); ctx.fill();
+    ctx.restore();
+  }
 
-    drawParticles() {
-      for (const p of this.particles) {
-        ctx.save();
-        ctx.globalAlpha = p.alpha;
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
+  function drawPill(ctx, it, s) {
+    if (it.state === 'pop') return;
+    const locked = s.locked === it, danger = it.state === 'fall' && it.y + BOT > GROUND - 85;
+    const alpha = it.state === 'splat' ? Math.max(0, 1 - it.age / 0.6) : Math.min(1, it.age / 0.35 + 0.15);
+    const w = it.w, h = 38, x = it.x - w / 2 + (it.shake > 0 ? Math.sin(it.shake * 60) * 5 : 0), y = it.y + 38;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    if (locked) { ctx.shadowColor = '#fff6a8'; ctx.shadowBlur = 18; }
+    K.rr(ctx, x, y, w, h, 19);
+    ctx.fillStyle = locked ? '#fff3b0' : 'rgba(255,255,255,.96)'; ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = locked ? 4 : 3;
+    ctx.strokeStyle = danger ? (Math.floor(s.clock * 6) % 2 ? '#ff5d73' : '#ff9aa8') : locked ? '#ff922b' : it.c2;
+    ctx.stroke();
+    const label = it.text.toUpperCase(), size = it.isWord ? 26 : 30;
+    ctx.font = `700 ${size}px ${K.FONT}`;
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    const typed = label.slice(0, it.typed), rest = label.slice(it.typed);
+    const tw = ctx.measureText(typed).width, full = ctx.measureText(label).width;
+    const sx = it.x - full / 2 + (it.shake > 0 ? Math.sin(it.shake * 60) * 5 : 0);
+    ctx.fillStyle = '#1f9d55'; ctx.fillText(typed, sx, y + h / 2 + 2);
+    ctx.fillStyle = '#2b3a67'; ctx.fillText(rest, sx + tw, y + h / 2 + 2);
+    ctx.restore();
+  }
+
+  function drawGround(ctx, s, vt) {
+    ctx.save();
+    // línea de aviso
+    ctx.setLineDash([10, 10]); ctx.lineDashOffset = -vt * 14;
+    ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, GROUND - 3); ctx.lineTo(K.W, GROUND - 3); ctx.stroke();
+    ctx.setLineDash([]);
+    // colina con hierba
+    const gr = ctx.createLinearGradient(0, GROUND, 0, K.H);
+    gr.addColorStop(0, '#4cc58b'); gr.addColorStop(0.35, '#2f9e6b'); gr.addColorStop(1, '#1d6b52');
+    ctx.fillStyle = gr;
+    ctx.beginPath(); ctx.moveTo(0, K.H); ctx.lineTo(0, GROUND + 6);
+    for (let x = 0; x <= K.W; x += 20) ctx.lineTo(x, GROUND + 4 + Math.sin(x * 0.03) * 5);
+    ctx.lineTo(K.W, K.H); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    [[40, '#ff6b9d'], [150, '#ffd23f'], [250, '#74d7ff'], [560, '#c3a6ff'], [650, '#ff8fab'], [760, '#ffd23f']].forEach(([x, c]) => A.flower(ctx, x, GROUND + 26, 8, c, vt));
+  }
+
+  function drawBanner(ctx, s) {
+    const b = s.banner;
+    if (!b || b.t > 1.9) return;
+    const k = K.easeOutBack(K.clamp(b.t / 0.4, 0, 1)), a = K.clamp((1.9 - b.t) / 0.4, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = a; ctx.translate(K.W / 2, 238); ctx.scale(0.6 + 0.4 * k, 0.6 + 0.4 * k);
+    K.text(ctx, b.text, 0, -16, { size: 64, color: '#ffe066', stroke: '#c2410c', strokeW: 10, weight: 700, shadow: true });
+    K.text(ctx, b.sub, 0, 34, { size: 26, color: '#fff', stroke: 'rgba(20,30,70,.85)', strokeW: 6, weight: 700 });
+    ctx.restore();
+  }
+
+  function drawChips(ctx, s) {
+    const chip = (x, w, align, draw) => {
+      const left = align === 'right' ? x - w : x;
+      K.rr(ctx, left, 58, w, 30, 15); ctx.fillStyle = 'rgba(20,30,70,.5)'; ctx.fill(); draw(left, w);
+    };
+    const prog = Math.min(QUOTA, s.spawned - s.items.filter(i => i.state === 'fall').length);
+    chip(14, 112, 'left', (x, w) => K.text(ctx, `⭐ ${Math.max(0, prog)}/${QUOTA}`, x + w / 2, 74, { size: 20, weight: 700 }));
+    if (s.combo >= 3) {
+      const mult = 1 + Math.min(4, Math.floor(s.combo / 5));
+      chip(K.W - 14, 186, 'right', (x, w) => K.text(ctx, `🔥 Racha ${s.combo} · ×${mult}`, x + w / 2, 74, { size: 20, color: '#ffe9a0', weight: 700 }));
     }
+  }
 
-    drawMessages() {
-      for (const m of this.messages) {
-        ctx.save();
-        ctx.globalAlpha = m.alpha;
-        ctx.fillStyle = m.color;
-        ctx.font = 'bold 18px Arial';
-        ctx.textAlign = 'left';
-        ctx.fillText(m.text, m.x, m.y);
-        ctx.restore();
+  return K.start({
+    id: 'teclado-rapido', title: 'Teclado rápido', typing: true,
+    best: { key: 'tecladoRapidoHigh', nameKey: 'tecladoRapidoHighName' },
+    init: () => ({
+      items: [], flyers: [], level: 1, spawned: 0, spawnIn: 1.5, colorIdx: K.rint(0, 5), locked: null, nTry: 0,
+      score: 0, lives: MAX_LIVES, combo: 0, bestCombo: 0, hits: 0, errors: 0, missed: 0, over: false, clock: 0,
+      cheer: 0, sad: 0, wow: 0, catX: K.W / 2, banner: null, hint: '', hintT: 0
+    }),
+    onStart(s, g) { startLevel(s, g, true); },
+    update(s, dt, g) {
+      s.clock += dt;
+      s.cheer = Math.max(0, s.cheer - dt); s.sad = Math.max(0, s.sad - dt); s.wow = Math.max(0, s.wow - dt);
+      if (s.banner) s.banner.t += dt;
+      s.hintT = Math.max(0, s.hintT - dt);
+      const lv = s.level;
+      // aparición de estrellas
+      if (s.spawned < QUOTA && !s.over) {
+        const alive = s.items.filter(i => i.state === 'fall').length;
+        s.spawnIn -= dt;
+        if (alive === 0 && s.spawnIn > 0.5) s.spawnIn = 0.5;
+        if (s.spawnIn <= 0 && alive < MAXON[lv - 1]) s.spawnIn = spawn(s, g) ? INTERVAL(lv) * K.rnd(0.85, 1.15) : 0.25;
       }
-    }
-
-    drawIntro() {
-      ctx.fillStyle = 'rgba(0,0,30,0.88)';
-      ctx.fillRect(0, 0, W, H);
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#ffd600';
-      ctx.font = 'bold 38px Arial';
-      ctx.fillText('⌨️ Teclado Rápido', W / 2, 90);
-
-      ctx.fillStyle = '#fff';
-      ctx.font = '17px Arial';
-      ctx.fillText('¡Un juego OCR para aprender a usar el teclado!', W / 2, 130);
-      ctx.fillText('El personaje corre solo. Pulsa la tecla correcta', W / 2, 158);
-      ctx.fillText('cuando aparezca el obstáculo para superarlo.', W / 2, 181);
-
-      // Teclas explicadas
-      const keys = [
-        ['ESPACIO', 'Saltar sobre vallas', '#1976d2'],
-        ['SHIFT',   'Agacharse bajo barras', '#388e3c'],
-        ['E',       'Agarrar barras colgantes', '#f57f17'],
-        ['Q',       'Trepar paredes', '#7b1fa2']
-      ];
-      ctx.font = 'bold 15px Arial';
-      keys.forEach(([k, d, c], i) => {
-        const ky = 220 + i * 36;
-        ctx.fillStyle = c;
-        ctx.beginPath();
-        ctx.roundRect(W / 2 - 130, ky - 18, 80, 26, 8);
-        ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.fillText(k, W / 2 - 90, ky);
-        ctx.fillStyle = '#ddd';
-        ctx.font = '14px Arial';
-        ctx.fillText(d, W / 2 + 40, ky);
-        ctx.font = 'bold 15px Arial';
+      // movimiento
+      for (const it of s.items.slice()) {
+        it.age += dt; it.shake = Math.max(0, it.shake - dt); it.flash = Math.max(0, it.flash - dt);
+        if (it.state === 'fall') {
+          it.y += it.vy * dt;
+          if (it.y + BOT >= GROUND) miss(s, g, it);
+        } else if (it.age > (it.state === 'pop' ? 0.45 : 0.6)) s.items.splice(s.items.indexOf(it), 1);
+        if (s.over) return;
+      }
+      s.flyers = s.flyers.filter(f => (f.t += dt) < 0.6);
+      // la gata sigue la estrella en juego
+      const focus = (s.locked && s.locked.state === 'fall') ? s.locked : ordered(s)[0];
+      const tx = focus ? focus.x : K.W / 2;
+      s.catX += (K.clamp(tx, 70, K.W - 70) - s.catX) * Math.min(1, dt * 4);
+      if (s.spawned >= QUOTA && s.items.length === 0) levelDone(s, g);
+    },
+    onKey(e, s, g) {
+      if (s.over) return;
+      if (e.key === 'Backspace') { if (s.locked) { s.locked.typed = 0; s.locked = null; } return; }
+      if (e.key.length !== 1) return;
+      const k = norm(e.key);
+      if (!/^[a-zñ]$/.test(k)) return;
+      press(s, g, k);
+    },
+    render(ctx, s, g) {
+      const vt = performance.now() / 1000;
+      A.bg(ctx, 'night', vt);
+      // estrellas: primero estela y cuerpo, luego rótulos (así los rótulos nunca quedan tapados)
+      const list = s.items.slice().sort((a, b) => a.y - b.y);
+      drawGround(ctx, s, vt);
+      list.forEach(it => drawStar(ctx, it, s, vt));
+      list.forEach(it => drawPill(ctx, it, s));
+      // estrellitas que vuelan hacia la gata
+      s.flyers.forEach(f => {
+        if (f.t < 0) return;
+        const k = f.t / 0.6, e = k * k;
+        K.star(ctx, f.x + (s.catX - f.x) * e, f.y + (GROUND + 10 - f.y) * e, 9 * (1 - 0.4 * k), '#ffd23f', '#c98a00');
       });
-
-      ctx.fillStyle = '#ffd600';
-      ctx.font = 'bold 16px Arial';
-      ctx.fillText('R – Reiniciar en cualquier momento', W / 2, 382);
-
-      // Botón inicio
-      ctx.fillStyle = '#1976d2';
-      ctx.beginPath();
-      ctx.roundRect(W / 2 - 100, 410, 200, 50, 14);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 22px Arial';
-      ctx.fillText('▶  Jugar', W / 2, 442);
+      const near = s.items.some(i => i.state === 'fall' && i.y + BOT > GROUND - 85);
+      const m = s.sad > 0 ? 'sad' : s.cheer > 0 ? 'cheer' : s.wow > 0 ? 'wow' : near ? 'wow' : 'happy';
+      A.mascot(ctx, 'gato', s.catX, 444, 32, { mood: m, t: vt, wave: s.cheer > 0, look: 0 });
+      drawChips(ctx, s);
+      if (s.hintT > 0) K.text(ctx, '👆 ' + s.hint, K.W / 2, 72, { size: 20, color: '#fff', stroke: 'rgba(20,30,70,.85)', strokeW: 5, weight: 700, alpha: Math.min(1, s.hintT) });
+      drawBanner(ctx, s);
+      g.ui.hud({ score: s.score, level: `Nivel ${s.level} de ${LEVELS}`, lives: s.lives, maxLives: MAX_LIVES, best: g.bestValue || undefined });
     }
-
-    drawGameOver() {
-      ctx.fillStyle = 'rgba(0,0,0,0.78)';
-      ctx.fillRect(0, 0, W, H);
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#f44336';
-      ctx.font = 'bold 44px Arial';
-      ctx.fillText('💀 Game Over', W / 2, 140);
-
-      ctx.fillStyle = '#fff';
-      ctx.font = '22px Arial';
-      ctx.fillText(`Puntuación final: ${score}`, W / 2, 200);
-      ctx.fillText(`Máximo combo: x${maxCombo}`, W / 2, 235);
-
-      if (score >= highScore && score > 0) {
-        ctx.fillStyle = '#ffd600';
-        ctx.font = 'bold 22px Arial';
-        ctx.fillText('🏆 ¡Nuevo récord!', W / 2, 278);
-      } else {
-        ctx.fillStyle = '#aaa';
-        ctx.font = '18px Arial';
-        ctx.fillText(`Récord: ${highScore}`, W / 2, 278);
-      }
-
-      ctx.fillStyle = '#1976d2';
-      ctx.beginPath();
-      ctx.roundRect(W / 2 - 110, 320, 220, 50, 14);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 20px Arial';
-      ctx.fillText('▶  Jugar de nuevo', W / 2, 350);
-
-      ctx.fillStyle = '#555';
-      ctx.font = '14px Arial';
-      ctx.fillText('(o pulsa R)', W / 2, 400);
-    }
-
-    drawLevelComplete() {
-      ctx.fillStyle = 'rgba(0,20,0,0.78)';
-      ctx.fillRect(0, 0, W, H);
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#ffd600';
-      ctx.font = 'bold 44px Arial';
-      ctx.fillText(`🎉 ¡Nivel ${level - 1} superado!`, W / 2, 160);
-
-      ctx.fillStyle = '#fff';
-      ctx.font = '22px Arial';
-      ctx.fillText(`Entrando al Nivel ${level}`, W / 2, 215);
-
-      if (level <= 4) {
-        const newType = availableTypes(level).at(-1);
-        const info = OBSTACLE_TYPES[newType];
-        ctx.fillStyle = info.color;
-        ctx.font = 'bold 20px Arial';
-        ctx.fillText(`Nueva acción: ${info.emoji} ${info.label} – ${info.desc}`, W / 2, 265);
-      }
-
-      ctx.fillStyle = '#aaa';
-      ctx.font = '16px Arial';
-      ctx.fillText('Continuando automáticamente…', W / 2, 340);
-    }
-
-    draw() {
-      ctx.clearRect(0, 0, W, H);
-
-      if (state === 'intro') {
-        this.drawIntro();
-        return;
-      }
-      if (state === 'gameOver') {
-        this.drawBG();
-        this.player.draw(ctx);
-        this.drawHUD();
-        this.drawGameOver();
-        return;
-      }
-      if (state === 'levelComplete') {
-        this.drawBG();
-        for (const obs of this.obstacles) obs.draw(ctx);
-        this.player.draw(ctx);
-        this.drawHUD();
-        this.drawLevelComplete();
-        return;
-      }
-
-      // Estado normal: playing
-      this.drawBG();
-      for (const obs of this.obstacles) obs.draw(ctx);
-      this.player.draw(ctx);
-      this.drawParticles();
-      this.drawMessages();
-      this.drawHUD();
-      this.drawLegend();
-    }
-  }
-
-  // ── Inicialización ──────────────────────────────────────────────────────────
-  const game = new Game();
-  highScore = Number(localStorage.getItem('tecladoRapidoHigh') || 0);
-  state = 'intro';
-  lastTime = null;
-  level = 1;
-  score = 0;
-  combo = 0;
-  maxCombo = 0;
-  lives = MAX_LIVES;
-  bgOffset = 0;
-  obstacleTimer = 0;
-  gameSpeed = levelSpeed(1);
-
-  // ── Loop principal ──────────────────────────────────────────────────────────
-  function loop(ts) {
-    animId = requestAnimationFrame(loop);
-    const dt = lastTime === null ? 16 : Math.min(ts - lastTime, 50);
-    lastTime = ts;
-
-    if (state === 'levelComplete') {
-      levelCompleteTimer -= 1;
-      game.draw();
-      if (levelCompleteTimer <= 0) {
-        state = 'playing';
-      }
-      return;
-    }
-
-    game.update(dt);
-    game.draw();
-  }
-
-  // ── Eventos de teclado ──────────────────────────────────────────────────────
-  function onKeyDown(e) {
-    // Prevenir scroll en espacio/shift
-    if ([' ', 'ArrowUp', 'ArrowDown'].includes(e.key)) e.preventDefault();
-
-    const key = e.key === ' ' ? ' '
-      : e.key === 'Shift' ? 'Shift'
-      : e.key.toLowerCase();
-
-    if (state === 'intro') {
-      state = 'playing';
-      game.reset(false);
-      return;
-    }
-    if (state === 'gameOver') {
-      if (key === ' ' || key === 'r' || key === 'enter') {
-        game.reset(false);
-      }
-      return;
-    }
-    game.handleKey(e.key === ' ' ? ' ' : e.key === 'Shift' ? 'Shift' : e.key);
-  }
-
-  // Click/tap en pantallas de intro y game over
-  function onClick(e) {
-    if (state === 'intro') {
-      // Comprobar si el click fue en el botón Jugar
-      const rect = canvas.getBoundingClientRect();
-      const cx = (e.clientX - rect.left) * (W / rect.width);
-      const cy = (e.clientY - rect.top) * (H / rect.height);
-      if (cx >= W / 2 - 100 && cx <= W / 2 + 100 && cy >= 410 && cy <= 460) {
-        state = 'playing';
-        game.reset(false);
-      }
-      return;
-    }
-    if (state === 'gameOver') {
-      const rect = canvas.getBoundingClientRect();
-      const cx = (e.clientX - rect.left) * (W / rect.width);
-      const cy = (e.clientY - rect.top) * (H / rect.height);
-      if (cx >= W / 2 - 110 && cx <= W / 2 + 110 && cy >= 320 && cy <= 370) {
-        game.reset(false);
-      }
-    }
-  }
-
-  // Attach keydown to document so keyboard events work regardless of focus
-  document.addEventListener('keydown', onKeyDown);
-  canvas.addEventListener('click', onClick);
-  canvas.focus();
-  animId = requestAnimationFrame(loop);
-
-  // ── Limpieza al cambiar de juego ────────────────────────────────────────────
-  return function cleanup() {
-    cancelAnimationFrame(animId);
-    document.removeEventListener('keydown', onKeyDown);
-    canvas.removeEventListener('click', onClick);
-  };
-}
+  });
+};

@@ -1,86 +1,101 @@
 import { test, expect } from '@playwright/test';
+import { collectErrors, openMenu, startFromMenu } from './helpers.js';
 
-test.describe('Bruno y Vega Games', () => {
-  test('main page loads correctly', async ({ page }) => {
-    await page.goto('/');
+test.describe('Menú y juegos clásicos', () => {
+  test('la página principal carga sin errores y enseña las categorías', async ({ page }) => {
+    const errors = collectErrors(page);
+    await openMenu(page);
     await expect(page).toHaveTitle(/El juego de Bruno y Vega/);
-    await expect(page.locator('#menu h2')).toContainText('Elige tu juego');
+    await expect(page.getByRole('heading', { name: '¡Hola! Elige tu juego' })).toBeVisible();
+    expect(await page.locator('.category').count()).toBeGreaterThanOrEqual(5);
+    expect(await page.locator('.card').count()).toBeGreaterThanOrEqual(40);
+    expect(errors).toEqual([]);
   });
 
-  test('player name input works', async ({ page }) => {
+  test('pide el nombre al empezar y lo recuerda', async ({ page }) => {
     await page.goto('/');
-    
-    // Should show name overlay if no name stored
-    const nameInput = page.locator('#playerNameInput');
-    if (await nameInput.isVisible()) {
-      await nameInput.fill('TestPlayer');
-      await page.locator('#savePlayerNameBtn').click();
-    }
-    
-    // Check player name is displayed
-    await expect(page.locator('#currentPlayerName')).toContainText(/TestPlayer|Jugador/);
+    await expect(page.locator('#playerOverlay')).toHaveClass(/open/);
+    await page.locator('#playerNameInput').fill('Lucía');
+    await page.locator('#savePlayerNameBtn').click();
+    await expect(page.locator('#playerOverlay')).not.toHaveClass(/open/);
+    await expect(page.locator('#currentPlayerName')).toHaveText('Lucía');
+    await page.reload();
+    await expect(page.locator('#currentPlayerName')).toHaveText('Lucía');
   });
 
-  test('games can be loaded', async ({ page }) => {
-    await page.goto('/');
-    
-    // Set player name if needed
-    const nameInput = page.locator('#playerNameInput');
-    if (await nameInput.isVisible()) {
-      await nameInput.fill('TestPlayer');
-      await page.locator('#savePlayerNameBtn').click();
-    }
+  test('el filtro de edad reduce y restaura la lista', async ({ page }) => {
+    await openMenu(page);
+    const total = await page.locator('.card').count();
+    await page.locator('[data-age="4-6"]').click();
+    const small = await page.locator('.card').count();
+    expect(small).toBeGreaterThan(10);
+    expect(small).toBeLessThan(total);
+    await expect(page.locator('[data-age="4-6"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('[data-age="7-10"]').click();
+    expect(await page.locator('.card').count()).toBeGreaterThan(10);
+    await page.locator('[data-age="all"]').click();
+    expect(await page.locator('.card').count()).toBe(total);
+  });
 
-    // Test loading a simple game
-    await page.locator('button[onclick*="4enraya"]').click();
-    
-    // Should hide menu and show game area
+  test('un enlace directo #juego=id abre las instrucciones de ese juego', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('playerName', 'Jugador de prueba'));
+    await page.goto('/#juego=memoria');
+    await expect(page.locator('#helpOverlay')).toHaveClass(/open/);
+    await expect(page.locator('#helpTitle')).not.toBeEmpty();
+  });
+
+  test('las instrucciones aparecen antes de jugar y Esc vuelve al menú', async ({ page }) => {
+    await openMenu(page);
+    await startFromMenu(page, '4enraya', { go: false });
     await expect(page.locator('#menu')).toBeHidden();
-    await expect(page.locator('#gameArea')).toBeVisible();
-    await expect(page.locator('#gameCanvas')).toBeVisible();
+    await expect(page.locator('#helpGoal')).not.toBeEmpty();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#menu')).toBeVisible();
+    await expect(page.locator('#gameArea')).toBeHidden();
   });
 
-  test('multiplayer ping pong requests player names and loads', async ({ page }) => {
-    await page.goto('/');
-    
-    // Set player name if needed
-    const nameInput = page.locator('#playerNameInput');
-    if (await nameInput.isVisible()) {
-      await nameInput.fill('TestPlayer');
-      await page.locator('#savePlayerNameBtn').click();
-    }
+  test('volver al menú funciona', async ({ page }) => {
+    await openMenu(page);
+    await startFromMenu(page, '4enraya');
+    await page.locator('#menuBtn').click();
+    await expect(page.locator('#menu')).toBeVisible();
+    await expect(page.locator('#gameArea')).toBeHidden();
+  });
 
+  test('la sección de acción por el clima existe y todos sus juegos se cargan', async ({ page }) => {
+    const errors = collectErrors(page);
+    await openMenu(page);
+    await expect(page.getByRole('heading', { name: /Acción por el Clima/ })).toBeVisible();
+    for (const id of ['salva-costa', 'bosque-verde', 'aire-limpio', 'energia-sabia', 'planeta-azul', 'recicla']) {
+      await startFromMenu(page, id);
+      await page.locator('#menuBtn').click();
+      await expect(page.locator('#menu')).toBeVisible();
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test('ping pong elige personajes y arranca sin cuadros de diálogo', async ({ page }) => {
+    await openMenu(page);
     const prompts = [];
-    page.on('dialog', async dialog => {
-      prompts.push(dialog.message());
-      await dialog.accept('Jugador de prueba');
-    });
+    page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.dismiss(); });
 
-    const pingPongButton = page.locator('button[onclick*="ping-pong"]');
-    await expect(pingPongButton).toBeVisible();
-    await pingPongButton.click();
+    await startFromMenu(page, 'ping-pong');
     const canvas = page.locator('#gameCanvas');
-    await expect(canvas).toBeVisible();
+    await expect(canvas).toHaveAttribute('aria-label', /Selección de personajes.*Mateo.*Ali/);
     await canvas.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
     await page.keyboard.press('Space');
-    await expect.poll(() => prompts.length).toBe(2);
+    await expect(canvas).toHaveAttribute('aria-label', /Partido en curso.*CPU contra CPU.*Mateo contra Pablo/);
+    expect(prompts).toEqual([]);
     await expect(page.locator('#menu')).toBeHidden();
   });
 
-  test('multiplayer football game loads and starts', async ({ page }) => {
-    await page.goto('/');
-
-    const nameInput = page.locator('#playerNameInput');
-    if (await nameInput.isVisible()) {
-      await nameInput.fill('TestPlayer');
-      await page.locator('#savePlayerNameBtn').click();
-    }
-
-    const pageErrors = [];
-    page.on('pageerror', error => pageErrors.push(error.message));
-    await page.locator('button[onclick*="futbol"]').click();
-    await expect(page.locator('#gameArea')).toBeVisible();
-    await expect(page.locator('#gameCanvas')).toBeVisible();
+  test('el fútbol multijugador carga y empieza', async ({ page }) => {
+    const errors = collectErrors(page);
+    await openMenu(page);
+    await startFromMenu(page, 'futbol');
     const canvas = page.locator('#gameCanvas');
     await expect(canvas).toHaveAttribute('aria-label', /Fútbol 7.*Almudena, de negro/);
     const roster = await canvas.getAttribute('aria-label');
@@ -92,21 +107,13 @@ test.describe('Bruno y Vega Games', () => {
     await expect(canvas).toHaveAttribute('aria-label', /Partido de fútbol 7 en curso/);
     await expect(canvas).toHaveAttribute('aria-label', /máximo 3 minutos o 5 goles/);
     await page.waitForTimeout(100);
-    expect(pageErrors).toEqual([]);
+    expect(errors).toEqual([]);
   });
 
-  test('football CPU mode starts an automatic match', async ({ page }) => {
-    await page.goto('/');
-
-    const nameInput = page.locator('#playerNameInput');
-    if (await nameInput.isVisible()) {
-      await nameInput.fill('TestPlayer');
-      await page.locator('#savePlayerNameBtn').click();
-    }
-
-    const pageErrors = [];
-    page.on('pageerror', error => pageErrors.push(error.message));
-    await page.locator('button[onclick*="futbol"]').click();
+  test('el fútbol en modo CPU arranca un partido automático', async ({ page }) => {
+    const errors = collectErrors(page);
+    await openMenu(page);
+    await startFromMenu(page, 'futbol');
     const canvas = page.locator('#gameCanvas');
     await expect(canvas).toHaveAttribute('aria-label', /elige jugar dos personas o CPU 1 contra CPU 2/);
     await canvas.focus();
@@ -114,78 +121,15 @@ test.describe('Bruno y Vega Games', () => {
     await expect(canvas).toHaveAttribute('aria-label', /CPU 1 contra CPU 2/);
     await expect(canvas).toHaveAttribute('aria-label', /5 minutos, máximo 4 goles;.*tanda de penaltis/);
     await page.waitForTimeout(100);
-    expect(pageErrors).toEqual([]);
+    expect(errors).toEqual([]);
   });
 
-  test('back to menu works', async ({ page }) => {
-    await page.goto('/');
-    
-    // Set player name if needed  
-    const nameInput = page.locator('#playerNameInput');
-    if (await nameInput.isVisible()) {
-      await nameInput.fill('TestPlayer');
-      await page.locator('#savePlayerNameBtn').click();
-    }
-
-    // Load a game
-    await page.locator('button[onclick*="4enraya"]').click();
-    await expect(page.locator('#gameArea')).toBeVisible();
-    
-    // Go back to menu
-    await page.locator('#menuBtn').click();
-    await expect(page.locator('#menu')).toBeVisible();
-    await expect(page.locator('#gameArea')).toBeHidden();
-  });
-
-  test('climate action section exists', async ({ page }) => {
-    await page.goto('/');
-    
-    // Check Climate Action section header
-    await expect(page.locator('text=No dejes que vuelva a ocurrir - Acción por el Clima')).toBeVisible();
-  });
-
-  test('all climate action games can be loaded', async ({ page }) => {
-    await page.goto('/');
-    
-    // Set player name if needed
-    const nameInput = page.locator('#playerNameInput');
-    if (await nameInput.isVisible()) {
-      await nameInput.fill('TestPlayer');
-      await page.locator('#savePlayerNameBtn').click();
-    }
-
-    const ecogames = ['salva-costa', 'bosque-verde', 'aire-limpio', 'energia-sabia', 'planeta-azul'];
-    
-    for (const game of ecogames) {
-      // Load the game
-      await page.locator(`button[onclick*="${game}"]`).click();
-      
-      // Should show game area
-      await expect(page.locator('#gameArea')).toBeVisible();
-      await expect(page.locator('#gameCanvas')).toBeVisible();
-      
-      // Go back to menu
-      await page.locator('#menuBtn').click();
-      await expect(page.locator('#menu')).toBeVisible();
-    }
-  });
-
-  test('teclado rapido game loads', async ({ page }) => {
-    await page.goto('/');
-
-    // Set player name if needed
-    const nameInput = page.locator('#playerNameInput');
-    if (await nameInput.isVisible()) {
-      await nameInput.fill('TestPlayer');
-      await page.locator('#savePlayerNameBtn').click();
-    }
-
-    // Click the Teclado Rápido button
-    await page.locator('button[onclick*="teclado-rapido"]').click();
-
-    // Should hide menu and show game area
-    await expect(page.locator('#menu')).toBeHidden();
-    await expect(page.locator('#gameArea')).toBeVisible();
-    await expect(page.locator('#gameCanvas')).toBeVisible();
+  test('el marcador global abre y cierra', async ({ page }) => {
+    await openMenu(page);
+    await page.getByRole('button', { name: /Marcadores/ }).click();
+    await expect(page.locator('#globalScoresOverlay')).toHaveClass(/open/);
+    await expect(page.locator('#globalScoresContent .score').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Cerrar' }).click();
+    await expect(page.locator('#globalScoresOverlay')).not.toHaveClass(/open/);
   });
 });

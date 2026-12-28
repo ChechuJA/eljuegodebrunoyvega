@@ -21,3 +21,4 @@ site/
 dist/
 build/
 test-results
+playwright-report/

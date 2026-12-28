@@ -1,370 +1,202 @@
-function registerGame(){
-// Planeta Azul - Juego sobre basura en océanos y reciclaje
-const canvas=document.getElementById('gameCanvas'); const ctx=canvas.getContext('2d'); let af=null;
-canvas.width=800; canvas.height=520;
+// Planeta azul · un satélite-imán gira alrededor de la Tierra y atrapa la basura plástica antes de que llegue al océano.
+window.registerGame = function () {
+  const K = GameKit, A = K.art, W = K.W, TAU = K.TAU;
+  const clamp = K.clamp, rnd = K.rnd;
+  const CX = 400, CY = 276, EARTH = 80, ORB = 150, SPAWN_R = 440, ARC = 0.44, TURN = 3.2, PULSE_CD = 4;
+  const TRASH = [['🥤', 44, 1], ['🛍️', 46, 1], ['🥫', 42, 1], ['🧴', 44, 1], ['🧃', 44, 1], ['🛢️', 54, 2]];
+  const FACTS = [
+    '¿Sabías que el océano cubre más de dos tercios de la Tierra? ¡Hay que cuidarlo!',
+    '¿Sabías que el plástico tarda cientos de años en desaparecer del todo?',
+    '¿Sabías que el plástico se rompe en trocitos diminutos llamados microplásticos?',
+    '¿Sabías que reutilizar botellas y bolsas evita que acaben en el mar?'
+  ];
+  const levelOf = s => 1 + Math.min(4, Math.floor(s.caught / 8));
+  const angDiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
+  const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+  const satPos = s => [CX + Math.cos(s.sat) * ORB, CY + Math.sin(s.sat) * ORB];
 
-let submarino={x:400,y:250,w:60,h:40,vx:0,vy:0,capacidad:20,carga:0};
-let basura=[]; // plásticos y residuos flotantes
-let peces=[]; // fauna marina
-let puntos=0, reciclados=0, tiempo=120;
-let started=false, ended=false, showInstructions=true;
-let mensajeRecord='';
-let highScore = Number(localStorage.getItem('planetaAzulPuntos')||0);
-let highName = localStorage.getItem('planetaAzulName')||'-';
-const playerName = localStorage.getItem('playerName')||'';
-const helpBtn = {x: canvas.width-42, y: 20, r: 14};
-let lastTick=0;
+  function spawn(s) {
+    const lv = levelOf(s), v = 66 + 15 * lv;
+    for (let tries = 0; tries < 8; tries++) {
+      const a = rnd(TAU), [e, size, w] = K.pick(TRASH), sp = v * (w > 1 ? 0.8 : 1), arrive = (SPAWN_R - ORB) / sp;
+      const ok = s.items.every(it => it.st !== 'fly' || Math.abs((it.r - ORB) / it.sp - arrive) > Math.abs(angDiff(a, it.a)) / 3 + 0.25);
+      if (ok) { s.items.push({ e, size, w, a, r: SPAWN_R, sp, st: 'fly', x: CX + Math.cos(a) * SPAWN_R, y: CY + Math.sin(a) * SPAWN_R, ph: rnd(TAU) }); return; }
+    }
+  }
 
-// Tipos de basura
-const tiposBasura=['🥤','🍾','🛍️','🥫','🪣','🧴'];
+  function pull(it) { it.st = 'pull'; }
 
-// Generar basura
-for(let i=0;i<15;i++){
-	basura.push({
-		x:Math.random()*canvas.width,
-		y:100+Math.random()*(canvas.height-150),
-		tipo:tiposBasura[Math.floor(Math.random()*tiposBasura.length)],
-		vx:(Math.random()-0.5)*0.5,
-		vy:(Math.random()-0.5)*0.3,
-		puntos:10
-	});
-}
+  function capture(s, g, it, viaPulse) {
+    s.caught += it.w; s.streak++;
+    s.meter = Math.min(100, s.meter + 2 * it.w);
+    s.score += (viaPulse ? 8 : 10) * it.w + Math.min(10, s.streak * 2);
+    s.mood = 'cheer'; s.moodT = 0.6;
+    g.fx.burst(it.x, it.y, { colors: ['#7fe7ff', '#ffffff', '#c8ffd4'], count: 12, speed: 90 });
+    g.sound.play('good');
+    const lv = levelOf(s);
+    if (lv > s.level) { s.level = lv; g.fx.float(W / 2, 120, `¡Nivel ${lv}!`, '#fff3b0', 36); g.sound.play('great'); }
+  }
 
-// Generar peces
-for(let i=0;i<8;i++){
-	peces.push({
-		x:Math.random()*canvas.width,
-		y:100+Math.random()*(canvas.height-150),
-		vx:(Math.random()-0.5)*2,
-		vy:(Math.random()-0.5)*0.5,
-		emoji:'🐠',
-		salud:100
-	});
-}
+  function impact(s, g, it) {
+    s.meter = Math.max(0, s.meter - 8 * it.w); s.streak = 0; s.hits++;
+    s.ouch = 0.7; s.mood = 'sad'; s.moodT = 1;
+    g.fx.shake(5, 0.3); g.sound.play('bad');
+    g.fx.burst(it.x, it.y, { colors: ['#6b5a3a', '#8a8a6a', '#b0a070'], count: 14, speed: 80 });
+    g.fx.float(clamp(it.x, 120, W - 120), clamp(it.y - 30, 110, 440), '¡Ay, el mar!', '#ffe0d0', 22);
+  }
 
-// Centro de reciclaje (zona superior)
-const centroReciclaje={x:canvas.width/2-60,y:50,w:120,h:40};
+  function firePulse(s, g) {
+    if (s.cool > 0 || g.state !== 'playing') return;
+    s.cool = PULSE_CD; s.pulseT = 0.5; g.sound.play('pop');
+    let n = 0;
+    for (const it of s.items) if (it.st === 'fly' && Math.abs(angDiff(it.a, s.sat)) <= 1.1) { pull(it); n++; }
+    if (n > 1) g.fx.float(...satPos(s).map((v, i) => i ? v + 40 : clamp(v, 110, W - 110)), `¡Imán x${n}!`, '#bfeaff', 24);
+  }
 
-function generarBasura(){
-	if(basura.length<25 && Math.random()<0.02){
-		basura.push({
-			x:Math.random()<0.5?0:canvas.width,
-			y:100+Math.random()*(canvas.height-150),
-			tipo:tiposBasura[Math.floor(Math.random()*tiposBasura.length)],
-			vx:(Math.random()-0.5)*0.5,
-			vy:(Math.random()-0.5)*0.3,
-			puntos:10
-		});
-	}
-}
+  function end(s, g, win) {
+    if (g.state !== 'playing') return;
+    let stars = 0;
+    if (win) { stars = s.hits <= 1 ? 3 : s.hits <= 3 ? 2 : 1; s.score += 200 + (s.hits === 0 ? 100 : 0); }
+    else if (s.peak >= 80) stars = 1;
+    g.finish({
+      title: win ? '¡Océanos limpios!' : '¡Sigue limpiando!',
+      subtitle: FACTS[g.sessions % FACTS.length],
+      stars, win, score: s.score, scoreLabel: 'Puntos',
+      stats: [['Basura atrapada', String(s.caught)]]
+    });
+  }
 
-function recolectarBasura(){
-	if(submarino.carga>=submarino.capacidad) return;
-	
-	// Buscar basura cercana
-	for(let i=basura.length-1;i>=0;i--){
-		let b=basura[i];
-		let dx=b.x-submarino.x;
-		let dy=b.y-submarino.y;
-		let dist=Math.sqrt(dx*dx+dy*dy);
-		
-		if(dist<50){
-			basura.splice(i,1);
-			submarino.carga++;
-			puntos+=5;
-			break;
-		}
-	}
-}
+  function drawEarth(ctx, s, t) {
+    const c = s.meter / 100;
+    const gl = ctx.createRadialGradient(CX, CY, EARTH - 6, CX, CY, EARTH + 34);
+    gl.addColorStop(0, `rgba(${c > 0.5 ? '120,210,255' : '170,170,130'},.55)`); gl.addColorStop(1, 'rgba(120,210,255,0)');
+    ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(CX, CY, EARTH + 34, 0, TAU); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(CX, CY, EARTH, 0, TAU); ctx.clip();
+    const og = ctx.createRadialGradient(CX - 26, CY - 30, 8, CX, CY, EARTH);
+    og.addColorStop(0, rgb(mix([150, 150, 110], [90, 200, 255], c))); og.addColorStop(1, rgb(mix([74, 86, 70], [24, 110, 215], c)));
+    ctx.fillStyle = og; ctx.fillRect(CX - EARTH, CY - EARTH, EARTH * 2, EARTH * 2);
+    ctx.fillStyle = rgb(mix([128, 130, 78], [70, 184, 92], c));
+    for (let i = 0; i < 5; i++) {
+      const ph = i * 1.3 + t * 0.18, cs = Math.cos(ph);
+      if (cs < -0.1) continue;
+      ctx.beginPath(); ctx.ellipse(CX + Math.sin(ph) * EARTH * 0.85, CY + [-34, 20, -6, 40, -52][i], 10 + 26 * Math.max(0.1, cs), 12 + (i % 3) * 5, 0, 0, TAU); ctx.fill();
+    }
+    ctx.fillStyle = `rgba(85,72,48,${(1 - c) * 0.55})`;
+    const rs = A.seeded(5);
+    for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.arc(CX + (rs() - 0.5) * 140, CY + (rs() - 0.5) * 140, 8 + rs() * 12, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = 'rgba(255,255,255,.35)';
+    for (let i = 0; i < 3; i++) { const ph = t * 0.35 + i * 2.1; ctx.beginPath(); ctx.ellipse(CX + Math.sin(ph) * 60, CY - 50 + i * 40, 30, 8, 0, 0, TAU); ctx.fill(); }
+    const sh = ctx.createRadialGradient(CX + 30, CY + 34, 30, CX + 30, CY + 34, EARTH * 1.5); sh.addColorStop(0, 'rgba(0,0,40,0)'); sh.addColorStop(1, 'rgba(0,0,40,.45)');
+    ctx.fillStyle = sh; ctx.fillRect(CX - EARTH, CY - EARTH, EARTH * 2, EARTH * 2);
+    ctx.restore();
+    if (c > 0.7) for (let i = 0; i < 4; i++) { const k = (t * 0.8 + i / 4) % 1; K.star(ctx, CX + Math.cos(i * 1.7 + t) * 58, CY + Math.sin(i * 2.3) * 52 - k * 10, 7, `rgba(255,255,255,${1 - k})`); }
+    const ouch = s.ouch > 0, blink = Math.floor(t * 0.9) % 5 === 0 && t % 1 < 0.15;
+    ctx.fillStyle = '#fff';
+    for (const dx of [-22, 22]) { ctx.beginPath(); ctx.ellipse(CX + dx, CY - 6, 10, blink ? 2 : 12, 0, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = '#1b2a4a';
+    for (const dx of [-22, 22]) { ctx.beginPath(); ctx.arc(CX + dx + (ouch ? 0 : 1), CY - 4, ouch ? 3 : 5.5, 0, TAU); ctx.fill(); }
+    ctx.strokeStyle = '#1b2a4a'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.beginPath();
+    if (ouch) ctx.arc(CX, CY + 26, 8, 0, TAU);
+    else if (c > 0.66) ctx.arc(CX, CY + 14, 16, 0.15 * Math.PI, 0.85 * Math.PI);
+    else if (c > 0.33) ctx.arc(CX, CY + 18, 11, 0.2 * Math.PI, 0.8 * Math.PI);
+    else { ctx.moveTo(CX - 10, CY + 28); ctx.quadraticCurveTo(CX, CY + 20, CX + 10, CY + 28); }
+    ctx.stroke();
+    if (c > 0.5) { ctx.fillStyle = 'rgba(255,120,140,.45)'; for (const dx of [-38, 38]) { ctx.beginPath(); ctx.ellipse(CX + dx, CY + 14, 9, 6, 0, 0, TAU); ctx.fill(); } }
+  }
 
-function reciclar(){
-	// Verificar si está en el centro de reciclaje
-	if(submarino.x>centroReciclaje.x && submarino.x<centroReciclaje.x+centroReciclaje.w &&
-	   submarino.y>centroReciclaje.y && submarino.y<centroReciclaje.y+centroReciclaje.h){
-		if(submarino.carga>0){
-			reciclados+=submarino.carga;
-			puntos+=submarino.carga*15;
-			submarino.carga=0;
-		}
-	}
-}
+  function drawSat(ctx, s, t) {
+    const [x, y] = satPos(s), ang = s.sat + Math.PI / 2;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+    for (const sd of [-1, 1]) {
+      K.rr(ctx, sd > 0 ? 22 : -54, -8, 32, 16, 4); ctx.fillStyle = '#4d8bff'; ctx.fill();
+      ctx.strokeStyle = '#d6e4ff'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(sd > 0 ? 38 : -38, -8); ctx.lineTo(sd > 0 ? 38 : -38, 8); ctx.stroke();
+    }
+    ctx.restore();
+    A.emoji(ctx, '🧲', x - Math.cos(s.sat) * 30, y - Math.sin(s.sat) * 30, 30, { shadow: false, rotate: s.sat + Math.PI / 2 });
+    A.mascot(ctx, 'robot', x, y, 17, { mood: s.mood, t, body: false });
+    if (s.cool > 0) { ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 26, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - s.cool / PULSE_CD)); ctx.stroke(); }
+  }
 
-function update(dt){
-	if(!started) return;
-	lastTick+=dt;
-	
-	if(lastTick>1000){
-		lastTick=0;
-		tiempo--;
-		
-		// Peces pierden salud si hay mucha basura cerca
-		for(let p of peces){
-			let basuraCerca=basura.filter(b=>Math.abs(b.x-p.x)<80 && Math.abs(b.y-p.y)<80).length;
-			if(basuraCerca>2){
-				p.salud=Math.max(0,p.salud-5);
-			}
-		}
-		
-		if(tiempo<=0){
-			started=false; ended=true;
-			// Bonus por peces salvados
-			let pecesSanos=peces.filter(p=>p.salud>50).length;
-			puntos+=pecesSanos*30;
-			
-			if(puntos>highScore){
-				highScore=puntos; highName=playerName||'-';
-				localStorage.setItem('planetaAzulPuntos', String(highScore));
-				localStorage.setItem('planetaAzulName', highName);
-				mensajeRecord='¡Nuevo récord!';
-			} else mensajeRecord='';
-		}
-	}
-	
-	// Movimiento del submarino
-	submarino.x+=submarino.vx;
-	submarino.y+=submarino.vy;
-	
-	// Límites
-	if(submarino.x<0) submarino.x=0;
-	if(submarino.x>canvas.width-submarino.w) submarino.x=canvas.width-submarino.w;
-	if(submarino.y<40) submarino.y=40;
-	if(submarino.y>canvas.height-submarino.h) submarino.y=canvas.height-submarino.h;
-	
-	// Generar basura
-	generarBasura();
-	
-	// Actualizar basura
-	for(let b of basura){
-		b.x+=b.vx;
-		b.y+=b.vy;
-		
-		// Rebote en bordes
-		if(b.x<0 || b.x>canvas.width) b.vx*=-1;
-		if(b.y<80 || b.y>canvas.height-20) b.vy*=-1;
-	}
-	
-	// Actualizar peces
-	for(let p of peces){
-		p.x+=p.vx;
-		p.y+=p.vy;
-		
-		// Rebote en bordes
-		if(p.x<0 || p.x>canvas.width) p.vx*=-1;
-		if(p.y<80 || p.y>canvas.height-20) p.vy*=-1;
-		
-		// Evitar basura
-		for(let b of basura){
-			let dx=b.x-p.x;
-			let dy=b.y-p.y;
-			let dist=Math.sqrt(dx*dx+dy*dy);
-			if(dist<40 && dist>0){
-				p.vx-=dx/dist*0.1;
-				p.vy-=dy/dist*0.1;
-			}
-		}
-	}
-}
+  return K.start({
+    id: 'planeta-azul', title: 'Planeta azul',
+    best: { key: 'planetaAzulPuntos', nameKey: 'planetaAzulName' },
+    init: () => ({
+      sat: -Math.PI / 2, aim: null, meter: 45, peak: 45, items: [], spawnIn: 1.2, score: 0, caught: 0, streak: 0, hits: 0,
+      level: 1, cool: 0, pulseT: 0, ouch: 0, mood: 'happy', moodT: 0, hint: 9,
+      stars: Array.from({ length: 40 }, () => ({ x: rnd(W), y: rnd(500), r: rnd(0.6, 1.8), ph: rnd(TAU) }))
+    }),
 
-function draw(){
-	// Fondo - océano
-	const gradOcean=ctx.createLinearGradient(0,0,0,canvas.height);
-	gradOcean.addColorStop(0,'#4fc3f7');
-	gradOcean.addColorStop(0.5,'#0288d1');
-	gradOcean.addColorStop(1,'#01579b');
-	ctx.fillStyle=gradOcean;
-	ctx.fillRect(0,0,canvas.width,canvas.height);
-	
-	if (window.GameUI) GameUI.scenery(ctx, 'planeta-azul');
-	// Burbujas decorativas
-	ctx.fillStyle='rgba(255,255,255,0.3)';
-	for(let i=0;i<10;i++){
-		let x=Math.random()*canvas.width;
-		let y=(Date.now()/50+i*50)%canvas.height;
-		ctx.beginPath();
-		ctx.arc(x,y,3+Math.random()*3,0,Math.PI*2);
-		ctx.fill();
-	}
-	
-	if(showInstructions){
-		ctx.fillStyle='rgba(0,0,0,0.7)';
-		ctx.fillRect(50,80,canvas.width-100,320);
-		ctx.fillStyle='#fff'; ctx.font='bold 22px Arial'; ctx.textAlign='center';
-		ctx.fillText('🌊 PLANETA AZUL 🐋',canvas.width/2,120);
-		ctx.font='16px Arial'; ctx.textAlign='left';
-		ctx.fillText('Limpieza de océanos y reciclaje marino',80,160);
-		ctx.fillText('',80,190);
-		ctx.fillText('🎯 Objetivos:',80,220);
-		ctx.fillText('  • Recoge plásticos y residuos del océano',80,245);
-		ctx.fillText('  • Lleva la basura al centro de reciclaje (arriba)',80,270);
-		ctx.fillText('  • Protege la fauna marina de la contaminación',80,295);
-		ctx.fillText('',80,320);
-		ctx.fillText('🎮 Controles: ⬅️➡️⬆️⬇️ mover | ESPACIO recoger | R reciclar',80,350);
-		ctx.font='bold 18px Arial'; ctx.textAlign='center';
-		ctx.fillStyle='#4caf50';
-		ctx.fillText('Presiona ENTER para comenzar',canvas.width/2,390);
-		ctx.textAlign='left';
-		
-		// Botón ayuda
-		ctx.fillStyle='#1976d2'; ctx.beginPath(); ctx.arc(helpBtn.x,helpBtn.y,helpBtn.r,0,Math.PI*2); ctx.fill();
-		ctx.fillStyle='#fff'; ctx.font='bold 18px Arial'; ctx.textAlign='center'; ctx.fillText('?',helpBtn.x,helpBtn.y+6);
-		return;
-	}
-	
-	if(ended){
-		ctx.fillStyle='rgba(0,0,0,0.8)';
-		ctx.fillRect(100,130,canvas.width-200,260);
-		ctx.fillStyle='#fff'; ctx.font='bold 26px Arial'; ctx.textAlign='center';
-		ctx.fillText('¡Misión completada!',canvas.width/2,180);
-		ctx.font='20px Arial';
-		let pecesSanos=peces.filter(p=>p.salud>50).length;
-		ctx.fillText('Residuos reciclados: '+reciclados,canvas.width/2,220);
-		ctx.fillText('Peces protegidos: '+pecesSanos+'/'+peces.length,canvas.width/2,250);
-		ctx.fillText('Puntuación: '+puntos,canvas.width/2,280);
-		if(mensajeRecord){
-			ctx.fillStyle='#ffeb3b';
-			ctx.fillText(mensajeRecord,canvas.width/2,310);
-		}
-		ctx.fillStyle='#aaa'; ctx.font='16px Arial';
-		ctx.fillText('Récord: '+highScore+' por '+highName,canvas.width/2,350);
-		ctx.fillStyle='#4caf50'; ctx.font='bold 18px Arial';
-		ctx.fillText('Presiona R para reintentar',canvas.width/2,385);
-		ctx.textAlign='left';
-		return;
-	}
-	
-	// Centro de reciclaje
-	ctx.fillStyle='#4caf50';
-	ctx.fillRect(centroReciclaje.x,centroReciclaje.y,centroReciclaje.w,centroReciclaje.h);
-	ctx.strokeStyle='#fff';
-	ctx.lineWidth=3;
-	ctx.strokeRect(centroReciclaje.x,centroReciclaje.y,centroReciclaje.w,centroReciclaje.h);
-	ctx.fillStyle='#fff'; ctx.font='bold 16px Arial'; ctx.textAlign='center';
-	ctx.fillText('♻️ RECICLAJE',centroReciclaje.x+centroReciclaje.w/2,centroReciclaje.y+25);
-	ctx.textAlign='left';
-	
-	// HUD superior
-	ctx.fillStyle='rgba(0,0,0,0.6)';
-	ctx.fillRect(0,0,canvas.width,40);
-	ctx.fillStyle='#fff'; ctx.font='bold 14px Arial';
-	ctx.fillText('Puntos: '+puntos,15,25);
-	ctx.fillText('🗑️ Carga: '+submarino.carga+'/'+submarino.capacidad,180,25);
-	ctx.fillText('♻️ Reciclados: '+reciclados,380,25);
-	ctx.fillText('🐠 Basura activa: '+basura.length,550,25);
-	
-	// Tiempo
-	ctx.fillStyle=tiempo<30?'#ff5252':'#fff';
-	ctx.fillText('⏱️ '+tiempo+'s',canvas.width-100,25);
-	
-	// Botón ayuda
-	ctx.fillStyle='#1976d2'; ctx.beginPath(); ctx.arc(helpBtn.x,helpBtn.y,helpBtn.r,0,Math.PI*2); ctx.fill();
-	ctx.fillStyle='#fff'; ctx.font='bold 18px Arial'; ctx.textAlign='center'; ctx.fillText('?',helpBtn.x,helpBtn.y+6);
-	ctx.textAlign='left';
-	
-	// Basura
-	ctx.font='25px Arial';
-	for(let b of basura){
-		ctx.fillText(b.tipo,b.x-12,b.y+12);
-	}
-	
-	// Peces
-	ctx.font='25px Arial';
-	for(let p of peces){
-		ctx.fillText(p.salud>50?'🐠':'🐟',p.x-12,p.y+12);
-		
-		// Barra de salud pequeña
-		if(p.salud<100){
-			ctx.fillStyle='#333';
-			ctx.fillRect(p.x-10,p.y-20,20,3);
-			ctx.fillStyle=p.salud>50?'#4caf50':'#f44336';
-			ctx.fillRect(p.x-10,p.y-20,(p.salud/100)*20,3);
-		}
-	}
-	
-	// Submarino
-	ctx.fillStyle='#ffd54f';
-	ctx.fillRect(submarino.x,submarino.y,submarino.w,submarino.h);
-	ctx.font='30px Arial';
-	ctx.fillText('🤿',submarino.x+15,submarino.y+30);
-	
-	// Radio de recolección
-	if(submarino.carga<submarino.capacidad){
-		ctx.strokeStyle='rgba(76,175,80,0.5)';
-		ctx.lineWidth=2;
-		ctx.setLineDash([5,5]);
-		ctx.beginPath();
-		ctx.arc(submarino.x+submarino.w/2,submarino.y+submarino.h/2,50,0,Math.PI*2);
-		ctx.stroke();
-		ctx.setLineDash([]);
-	}
-	
-	// Indicador de carga llena
-	if(submarino.carga>=submarino.capacidad){
-		ctx.fillStyle='rgba(255,0,0,0.7)';
-		ctx.fillRect(submarino.x-10,submarino.y-25,submarino.w+20,20);
-		ctx.fillStyle='#fff'; ctx.font='bold 12px Arial'; ctx.textAlign='center';
-		ctx.fillText('¡LLENO! Ve a reciclar',submarino.x+submarino.w/2,submarino.y-11);
-	}
-	ctx.textAlign='left';
-	
-	// Mensaje educativo
-	if(tiempo>100){
-		ctx.fillStyle='rgba(0,0,0,0.7)';
-		ctx.fillRect(100,480,canvas.width-200,30);
-		ctx.fillStyle='#ffeb3b'; ctx.font='13px Arial'; ctx.textAlign='center';
-		ctx.fillText('8 millones de toneladas de plástico llegan al océano cada año',canvas.width/2,500);
-		ctx.textAlign='left';
-	}
-}
+    update(s, dt, g) {
+      s.cool = Math.max(0, s.cool - dt); s.pulseT = Math.max(0, s.pulseT - dt); s.ouch = Math.max(0, s.ouch - dt);
+      s.hint = Math.max(0, s.hint - dt); s.moodT = Math.max(0, s.moodT - dt); if (s.moodT <= 0) s.mood = 'happy';
+      const dir = (g.isDown('ArrowRight') || g.isDown('KeyD') ? 1 : 0) - (g.isDown('ArrowLeft') || g.isDown('KeyA') ? 1 : 0);
+      if (dir) { s.sat += dir * TURN * dt; s.aim = null; }
+      else if (s.aim !== null) { const d = angDiff(s.aim, s.sat); s.sat += clamp(d, -5.5 * dt, 5.5 * dt); }
+      if (!g.pointer.inside) s.aim = null;
+      const lv = levelOf(s);
+      s.spawnIn -= dt;
+      if (s.spawnIn <= 0 && s.items.length < 3 + lv) { spawn(s); s.spawnIn = Math.max(0.7, 2.0 - 0.28 * lv) * rnd(0.8, 1.2); }
+      const [sx, sy] = satPos(s);
+      for (const it of s.items) {
+        if (it.st === 'fly') {
+          const prev = it.r; it.r -= it.sp * dt;
+          it.x = CX + Math.cos(it.a) * it.r; it.y = CY + Math.sin(it.a) * it.r;
+          if (prev > ORB && it.r <= ORB && Math.abs(angDiff(it.a, s.sat)) <= ARC) pull(it);
+          else if (it.r <= EARTH + 4) { it.done = true; impact(s, g, it); }
+        } else if (it.st === 'pull') {
+          const dx = sx - it.x, dy = sy - it.y, d = Math.hypot(dx, dy), step = 560 * dt;
+          if (d <= step + 12) { it.done = true; capture(s, g, it, s.pulseT > 0); } else { it.x += dx / d * step; it.y += dy / d * step; }
+        }
+      }
+      s.items = s.items.filter(it => !it.done);
+      s.peak = Math.max(s.peak, s.meter);
+      if (s.meter >= 100) end(s, g, true);
+      else if (s.meter <= 0) end(s, g, false);
+    },
 
-function loop(ts){
-	const dt=Math.min(ts-(lastTime||ts),100);
-	lastTime=ts;
-	update(dt);
-	draw();
-	af=requestAnimationFrame(loop);
-}
+    onKey(e, s, g) { if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowUp' || e.code === 'KeyW') firePulse(s, g); },
+    onPointer(type, x, y, s, g) {
+      if (type === 'move' || type === 'down') s.aim = Math.atan2(y - CY, x - CX);
+      if (type === 'down') firePulse(s, g);
+    },
 
-let lastTime=0;
-af=requestAnimationFrame(loop);
+    render(ctx, s, g) {
+      const t = g.t, c = s.meter / 100;
+      A.bg(ctx, 'space', t);
+      for (const st of s.stars) { ctx.fillStyle = `rgba(255,255,255,${0.4 + 0.4 * Math.sin(t * 2 + st.ph)})`; ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, TAU); ctx.fill(); }
+      ctx.strokeStyle = 'rgba(160,220,255,.22)'; ctx.lineWidth = 2; ctx.setLineDash([6, 10]); ctx.beginPath(); ctx.arc(CX, CY, ORB, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(120,230,255,.55)'; ctx.lineWidth = 12; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(CX, CY, ORB, s.sat - ARC, s.sat + ARC); ctx.stroke();
+      drawEarth(ctx, s, t);
+      if (s.pulseT > 0) {
+        const [sx, sy] = satPos(s), k = 1 - s.pulseT / 0.5;
+        ctx.strokeStyle = `rgba(160,240,255,${1 - k})`; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(sx, sy, 20 + k * 300, s.sat + Math.PI - 1.1, s.sat + Math.PI + 1.1, false); ctx.stroke();
+        ctx.beginPath(); ctx.arc(CX, CY, ORB, s.sat - 1.1, s.sat + 1.1); ctx.stroke();
+      }
+      for (const it of s.items) {
+        const gl = ctx.createRadialGradient(it.x, it.y, 4, it.x, it.y, 34); gl.addColorStop(0, 'rgba(255,170,120,.4)'); gl.addColorStop(1, 'rgba(255,170,120,0)');
+        ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(it.x, it.y, 34, 0, TAU); ctx.fill();
+        A.emoji(ctx, it.e, it.x, it.y, it.size, { shadow: false, rotate: t * 1.5 + it.ph });
+      }
+      drawSat(ctx, s, t);
 
-function keydown(e){
-	if(showInstructions){
-		if(e.key==='Enter'){ showInstructions=false; started=true; }
-		if(e.key==='?'||e.key==='h'){ showInstructions=!showInstructions; }
-	} else if(ended){
-		if(e.key==='r'||e.key==='R'){ location.reload(); }
-	} else {
-		if(e.key==='ArrowLeft'||e.key==='a'||e.key==='A') submarino.vx=-3;
-		if(e.key==='ArrowRight'||e.key==='d'||e.key==='D') submarino.vx=3;
-		if(e.key==='ArrowUp'||e.key==='w'||e.key==='W') submarino.vy=-3;
-		if(e.key==='ArrowDown'||e.key==='s'||e.key==='S') submarino.vy=3;
-		if(e.key===' '||e.key==='Spacebar') { e.preventDefault(); recolectarBasura(); }
-		if(e.key==='r'||e.key==='R') { e.preventDefault(); reciclar(); }
-	}
-}
-
-function keyup(e){
-	if(e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key==='a'||e.key==='A'||e.key==='d'||e.key==='D') submarino.vx=0;
-	if(e.key==='ArrowUp'||e.key==='ArrowDown'||e.key==='w'||e.key==='W'||e.key==='s'||e.key==='S') submarino.vy=0;
-}
-
-function click(e){
-	if(!showInstructions && !ended) return;
-	const rect=canvas.getBoundingClientRect();
-	const x=e.clientX-rect.left, y=e.clientY-rect.top;
-	const dx=x-helpBtn.x, dy=y-helpBtn.y;
-	if(dx*dx+dy*dy<helpBtn.r*helpBtn.r){ showInstructions=!showInstructions; }
-}
-
-canvas.addEventListener('keydown',keydown);
-canvas.addEventListener('keyup',keyup);
-canvas.addEventListener('click',click);
-canvas.focus();
-
-return ()=>{
-	if(af) cancelAnimationFrame(af);
-	canvas.removeEventListener('keydown',keydown);
-	canvas.removeEventListener('keyup',keyup);
-	canvas.removeEventListener('click',click);
+      K.panel(ctx, 150, 466, 500, 28, { fill: 'rgba(20,30,70,.6)', radius: 14, shadow: false });
+      K.rr(ctx, 160, 474, 480, 12, 6); ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fill();
+      K.rr(ctx, 160, 474, Math.max(12, 480 * c), 12, 6); ctx.fillStyle = rgb(mix([170, 140, 70], [60, 200, 255], c)); ctx.fill();
+      K.text(ctx, `🌊 Océano limpio ${Math.round(s.meter)}%`, 400, 481, { size: 18, color: '#fff', stroke: 'rgba(20,30,70,.85)', strokeW: 4, weight: 700 });
+      const ready = s.cool <= 0;
+      ctx.beginPath(); ctx.arc(744, 424, 30, 0, TAU); ctx.fillStyle = ready ? '#ffd23f' : 'rgba(20,30,70,.6)'; ctx.fill();
+      if (!ready) { ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(744, 424, 27, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - s.cool / PULSE_CD)); ctx.stroke(); }
+      K.text(ctx, '🧲', 744, 424, { size: 28 });
+      K.text(ctx, 'Espacio', 744, 464, { size: 18, color: '#d6e4ff', weight: 700 });
+      if (s.hint > 0 && g.state === 'playing') {
+        ctx.save(); ctx.globalAlpha = Math.min(1, s.hint);
+        K.panel(ctx, 190, 60, 420, 36, { fill: 'rgba(255,255,255,.93)', radius: 18, shadow: false });
+        K.text(ctx, 'Gira el satélite 🛰️ y atrapa la basura', W / 2, 79, { size: 20, color: '#24406b', weight: 700 });
+        ctx.restore();
+      }
+      g.ui.hud({ score: s.score, level: s.level, best: g.bestValue || undefined });
+    }
+  });
 };
-}

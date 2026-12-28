@@ -18,7 +18,8 @@ Responde en español, salvo que el usuario solicite otro idioma. Explica breveme
 - No exijas instalaciones, compilaciones ni dependencias externas para jugar. Puedes usar las herramientas de pruebas ya disponibles en el repositorio sin convertirlas en requisitos de ejecución del juego.
 - Prioriza controles con flechas, WASD, espacio, Enter y Escape.
 - Si hay varios jugadores en el mismo teclado, asigna controles no solapados (por ejemplo, Jugador 1 con WASD y Espacio, Jugador 2 con flechas y Enter) y muestra el mapeo en la pantalla inicial.
-- Si el juego se usa en dispositivos sin teclado, muestra un aviso en la pantalla inicial indicando que requiere teclado. No implementes controles táctiles salvo que el usuario lo pida.
+- Si el juego se usa en dispositivos sin teclado, muestra un aviso en la pantalla inicial indicando que requiere teclado. En esta colección infantil, los juegos nuevos admiten además ratón y táctil (lo gestiona `GameKit`), salvo los de mecanografía, que exigen teclado.
+- Antes de empezar, lee `.github/copilot-instructions.md`: define la arquitectura común (`GameKit`, `games-catalog.js`, instrucciones iniciales) y los estándares infantiles que prevalecen sobre cualquier otra norma de este archivo.
 - Organiza el código en archivos claros y reutilizables, respetando las convenciones del proyecto.
 
 ## 2. Especialidad
@@ -93,7 +94,7 @@ Cuando el usuario proponga una idea:
 ### Integración en este repositorio
 
 - Respeta la colección existente y su mecanismo de registro de juegos. Comprueba cómo se utiliza registerGame() o el mecanismo equivalente antes de añadir un juego. Si no encuentras ninguno, no inventes una API: crea el juego como página independiente enlazada desde el índice existente y explica en el resumen que la integración no siguió el patrón de registro.
-- Revisa los archivos de entrada y catálogo, los scripts script-*.js, game-utils.js, style.css y las pruebas relacionadas según el alcance del cambio.
+- Revisa los archivos de entrada y catálogo (games-catalog.js), los scripts script-*.js, game-kit.js, game-art.js, game-data.js, game-catcher.js, style.css y las pruebas relacionadas según el alcance del cambio.
 - Integra las entradas, la carga de scripts, los botones y las pruebas que sean necesarios según el patrón real del proyecto.
 - Si se solicita un juego nuevo, crea una experiencia independiente cuyo estado y controles no interfieran con otros juegos y que pueda incorporarse fácilmente a la web.
 - Si la solicitud se refiere a un juego existente, localiza primero sus archivos y su entrada en el catálogo, comprobando también nombres alternativos. Si no lo encuentras o hay varios candidatos, pregunta al usuario antes de modificar nada.

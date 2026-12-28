@@ -9,85 +9,56 @@ on:
 jobs:
   test-games:
     runs-on: ubuntu-latest
-    
+
     steps:
-    - uses: actions/checkout@v3
-    
+    - uses: actions/checkout@v4
+
     - name: Setup Node.js
-      uses: actions/setup-node@v3
+      uses: actions/setup-node@v4
       with:
-        node-version: '18'
-    
+        node-version: '20'
+        cache: npm
+
     - name: Install dependencies
-      run: |
-        npm init -y
-        npm install --save-dev playwright @playwright/test
-    
+      run: npm ci
+
     - name: Install Playwright browsers
       run: npx playwright install --with-deps chromium
-    
-    - name: Start test server
-      run: |
-        python3 -m http.server 8000 &
-        sleep 3
-      
+
     - name: Test games functionality
-      run: |
-        npx playwright test --config=playwright.config.js || true
-        
-    - name: Test games loading
-      run: |
-        # Basic smoke test to ensure games can be loaded
-        curl -f http://localhost:8000/ > /dev/null
-        echo "✅ Main page loads successfully"
-        
-        # Test that game scripts exist and are accessible
-        for script in script-*.js; do
-          if [[ -f "$script" ]]; then
-            curl -f "http://localhost:8000/$script" > /dev/null && echo "✅ $script loads" || echo "❌ $script failed"
-          fi
-        done
+      run: npm test
+
+    - name: Upload test report
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: test-results
+        path: test-results/
+        retention-days: 7
 
   auto-release:
     needs: test-games
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
-    
+
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
       with:
         fetch-depth: 0
-    
+
     - name: Generate version tag
       id: version
       run: |
-        # Get the current date for version
         VERSION="v$(date +'%Y.%m.%d')-build.$(git rev-list --count HEAD)"
         echo "version=$VERSION" >> $GITHUB_OUTPUT
         echo "Generated version: $VERSION"
-    
+
     - name: Create Release
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         gh release create "${{ steps.version.outputs.version }}" \
           --title "Juegos Bruno y Vega ${{ steps.version.outputs.version }}" \
-          --notes "🎮 Nueva versión automática de los juegos de Bruno y Vega
-
-        **Cambios incluidos:**
-        - Pruebas automatizadas de todos los juegos
-        - Verificación de funcionalidad completa
-        - Compatibilidad verificada con navegadores modernos
-
-        **Juegos disponibles:**
-        - Ping Pong Multijugador (NUEVO)
-        - Arkanoid, Serpiente, Memoria, y muchos más
-
-        **Cómo jugar:**
-        1. Abre index.html en tu navegador
-        2. Ingresa tu nombre de jugador
-        3. ¡Disfruta jugando!
-
-        _Generado automáticamente el $(date)_"
+          --notes "Versión automática de El juego de Bruno y Vega. Todas las pruebas de la colección han pasado. Abre index.html (o la web de GitHub Pages), escribe tu nombre, lee las instrucciones y ¡a jugar!"

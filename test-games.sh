@@ -1,43 +1,36 @@
 #!/bin/bash
+# Comprobación rápida sin navegador: sintaxis de todos los scripts y
+# que cada juego del catálogo existe y se sirve por HTTP.
+# Para la batería completa con navegador usa: npm test
+set -e
+cd "$(dirname "$0")"
 
-# Simple game verification script
 echo "🎮 Verificando juegos de Bruno y Vega..."
 
-# Check if server is running
-if ! curl -s http://localhost:8000 > /dev/null 2>&1; then
-    echo "⚠️  Iniciando servidor..."
-    python3 -m http.server 8000 &
-    sleep 3
-fi
+echo "📝 Sintaxis de los scripts..."
+for f in app.js games-catalog.js game-*.js script-*.js; do
+  node --check "$f"
+done
+echo "✅ Sintaxis OK"
 
-# Test main page
-echo "📝 Verificando página principal..."
-if curl -f -s http://localhost:8000 > /dev/null; then
-    echo "✅ Página principal OK"
-else
-    echo "❌ Error en página principal"
+PORT=8000
+STARTED=""
+if ! curl -s "http://localhost:$PORT/" > /dev/null 2>&1; then
+  echo "⚠️  Iniciando servidor estático (node tests/static-server.cjs)..."
+  node tests/static-server.cjs &
+  STARTED=$!
+  sleep 2
+fi
+trap '[ -n "$STARTED" ] && kill "$STARTED"' EXIT
+
+FILES=$(node -e "global.window={};require('./games-catalog.js');console.log(window.GAMES_CATALOG.map(g=>g.file).join(' '))")
+for file in index.html $FILES; do
+  if curl -f -s "http://localhost:$PORT/$file" > /dev/null; then
+    echo "✅ $file"
+  else
+    echo "❌ Error al servir $file"
     exit 1
-fi
-
-# Test ping pong script
-echo "🏓 Verificando Ping Pong..."
-if curl -f -s http://localhost:8000/script-ping-pong.js > /dev/null; then
-    echo "✅ Ping Pong OK"
-else
-    echo "❌ Error en Ping Pong"
-    exit 1
-fi
-
-# Test other critical games
-games=("script-arkanoid.js" "script-4enraya.js" "script-memoria.js")
-for game in "${games[@]}"; do
-    if curl -f -s "http://localhost:8000/$game" > /dev/null; then
-        echo "✅ $game OK"
-    else
-        echo "❌ Error en $game"
-        exit 1
-    fi
+  fi
 done
 
-echo "🎉 ¡Todos los juegos verificados correctamente!"
-echo "🌐 Servidor disponible en: http://localhost:8000"
+echo "🎉 ¡Todos los juegos del catálogo se sirven correctamente!"
