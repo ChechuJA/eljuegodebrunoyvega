@@ -22,3 +22,9 @@ dist/
 build/
 test-results
 playwright-report/
+
+# La firma de Android nunca se publica
+*.keystore
+*.jks
+*.p12
+*.idsig

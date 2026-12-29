@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { collectErrors, openMenu, startFromMenu } from './helpers.js';
 
 test.describe('Menú y juegos clásicos', () => {
@@ -10,6 +11,24 @@ test.describe('Menú y juegos clásicos', () => {
     expect(await page.locator('.category').count()).toBeGreaterThanOrEqual(5);
     expect(await page.locator('.card').count()).toBeGreaterThanOrEqual(40);
     expect(errors).toEqual([]);
+  });
+
+  test('la APK se descarga desde Pages antes y después de guardar el nombre', async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 892 });
+    await page.goto('/coleccion/');
+    for (const area of ['#playerOverlay', '#menu']) {
+      const link = page.locator(area).getByRole('link', { name: /Descargar APK para Android/ });
+      await expect(link).toBeInViewport();
+      const pending = page.waitForEvent('download');
+      await link.click();
+      const download = await pending;
+      expect(download.suggestedFilename()).toBe('bruno-y-vega.apk');
+      expect(readFileSync(await download.path()).equals(readFileSync('descargas/bruno-y-vega.apk'))).toBe(true);
+      if (area === '#playerOverlay') {
+        await page.locator('#playerNameInput').fill('Prueba');
+        await page.locator('#savePlayerNameBtn').click();
+      }
+    }
   });
 
   test('pide el nombre al empezar y lo recuerda', async ({ page }) => {

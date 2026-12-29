@@ -6,6 +6,7 @@
   const CATS = window.GAME_CATEGORIES || [];
   const GAMES = window.GAMES_CATALOG || [];
   const VERSION = window.GAMES_VERSION || '1';
+  const android = location.origin === 'https://appassets.androidplatform.net';
   const $ = id => document.getElementById(id);
   const ls = {
     get(k, f = null) { try { const v = localStorage.getItem(k); return v === null ? f : v; } catch { return f; } },
@@ -36,6 +37,7 @@
     return !!playerName();
   }
   function showChangeNameDialog() {
+    $('playerOverlay').querySelector('.apk-link')?.remove();
     $('playerNameInput').value = playerName();
     $('playerOverlayTitle').textContent = 'Cambiar nombre';
     $('cancelNameChangeBtn').style.display = '';
@@ -167,6 +169,7 @@
     if (!playerName()) { pendingId = id; ensurePlayerName(); return; }
     stopGame();
     current = g; lastCardId = id;
+    if (android) document.body.classList.add('game-open');
     $('menu').style.display = 'none';
     $('gameArea').style.display = 'block';
     $('gameTitle').innerHTML = `<span aria-hidden="true">${g.emoji}</span> ${esc(g.title)} <small>${g.ages[0]}–${g.ages[1]} años</small>`;
@@ -194,6 +197,7 @@
     closeHelp();
     stopGame();
     current = null;
+    if (android) document.body.classList.remove('game-open', 'game-fullscreen');
     if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
     const canvas = $('gameCanvas');
     const ctx = canvas.getContext('2d');
@@ -208,6 +212,10 @@
     if (card) { card.focus({ preventScroll: true }); card.scrollIntoView({ block: 'center' }); }
   }
   function fullscreenGame() {
+    if (android) {
+      document.body.classList.toggle('game-fullscreen');
+      return;
+    }
     const stage = $('stage');
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {});
@@ -237,6 +245,20 @@
 
   // ---------- Arranque ----------
   function init() {
+    if (android) {
+      document.body.classList.add('android');
+      document.querySelectorAll('.apk-link').forEach(link => link.remove());
+      window.androidBack = () => {
+        if (document.body.classList.contains('game-fullscreen')) fullscreenGame();
+        else if ($('globalScoresOverlay').classList.contains('open')) hideGlobalScores();
+        else if ($('playerOverlay').classList.contains('open') && playerName()) hideNameDialog();
+        else if (current) goBack();
+        else return false;
+        return true;
+      };
+    } else if (!playerName()) {
+      $('playerOverlay').querySelector('.box').append(document.querySelector('.apk-link').cloneNode(true));
+    }
     renderMenu();
     ensurePlayerName();
     $('savePlayerNameBtn').addEventListener('click', saveName);

@@ -318,4 +318,4 @@ window.GAMES_CATALOG = [
 ];
 
 // Súbelo (AAAA.MM.DD-n) al cambiar cualquier script-*.js para que los navegadores no usen la versión en caché.
-window.GAMES_VERSION = '2026.12.29-2';
+window.GAMES_VERSION = '2026.12.29-3';

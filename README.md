@@ -6,6 +6,20 @@ puro, funciona sin conexión una vez cargado y se publica en GitHub Pages:
 
 👉 **https://chechuja.github.io/eljuegodebrunoyvega/**
 
+## 📲 Android
+
+[Descargar Bruno y Vega para Android (APK)](https://chechuja.github.io/eljuegodebrunoyvega/descargas/bruno-y-vega.apk)
+
+Abre el enlace en el móvil y toca el archivo descargado para instalarlo. La instalación
+debe hacerla una persona adulta. Si Android pide autorización, concédela solo al navegador
+que hayas usado y retírala después. No hace falta dar permisos a la aplicación.
+
+El paquete incluye los 48 juegos y la fuente local. Funciona sin conexión desde el primer
+arranque en Android 9 o posterior con WebView actualizado. Los juegos marcados con ⌨️
+siguen necesitando teclado físico. Gira el móvil para jugar en horizontal. **Atrás** sale
+de pantalla completa, vuelve al menú o cierra la aplicación. El nombre y los récords se
+guardan en la aplicación, separados de los del navegador.
+
 ## 🎯 Cómo se juega
 
 1. Escribe tu nombre la primera vez (se puede cambiar con **Cambiar**) y, si quieres, filtra por **edad**: Todos, 4–6 años o 7–10 años.
@@ -211,6 +225,26 @@ Para que los navegadores no usen una versión vieja de un juego, sube `window.GA
 
 Para probar en local basta con abrir `index.html`. Para imitar Pages usa `node tests/static-server.cjs`
 y abre `http://localhost:8000/`.
+
+### Actualizar la APK
+
+La web no requiere compilación. La APK es una copia independiente: cada vez que quieras
+actualizarla, aumenta `versionCode` y `versionName` en `android/AndroidManifest.xml`.
+En Windows con PowerShell 7.4+, JDK 17 y Android SDK (plataforma 36 y Build Tools 36.0.0):
+
+```powershell
+pwsh -File .\android\build.ps1
+```
+
+Se usan `JAVA_HOME` y `ANDROID_HOME` o, en su defecto, las carpetas `jdk` y `sdk` de
+`%LOCALAPPDATA%\BrunoVega`. El script firma y verifica `descargas/bruno-y-vega.apk`.
+Incluye ese archivo en la publicación de `main` para actualizar el enlace.
+
+Conserva la clave original en `%LOCALAPPDATA%\BrunoVega\firma`, **fuera de Git**.
+La contraseña está protegida por Windows para la cuenta y el equipo que la crearon.
+Guarda una copia de seguridad segura de la clave y de su contraseña antes de cambiar de
+equipo. `-CrearFirma` solo sirve para la primera compilación de una aplicación nueva.
+Android no acepta actualizaciones con otra clave.
 
 ## 📄 Licencias
 
