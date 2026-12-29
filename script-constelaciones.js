@@ -284,7 +284,7 @@ window.registerGame = function () {
       const y0 = 450 - (fit.lines.length - 1) * fit.lh / 2;
       fit.lines.forEach((ln, i) => K.text(ctx, ln, 358, y0 + i * fit.lh, { size: fit.size, color: '#26335f', weight: 600 }));
       ctx.restore();
-      if (age > 1.1) g.ui.button('next', 574, 420, 118, 66, s.fi >= s.figs.length - 1 ? 'Final ▶' : 'Siguiente ▶', { color: '#34b36b', size: 20 });
+      if (age > 1.1) g.ui.button('next', 574, 420, 118, 66, s.fi >= s.figs.length - 1 ? 'Final ▶' : 'Siguiente ▶', { color: '#34b36b', size: 20, onClick: () => nextFig(s, g) });
       return;
     }
     if (s.msgT > 0 && s.msg) {

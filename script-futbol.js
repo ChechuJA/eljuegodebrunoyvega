@@ -51,9 +51,15 @@ function registerGame() {
     cpu: { x: 410, y: 240, width: 240, height: 72 }
   };
   const pauseButtons = {
-    resume: { x: 250, y: 236, width: 300, height: 46 },
-    restart: { x: 250, y: 294, width: 300, height: 46 }
+    resume: { x: 250, y: 230, width: 300, height: 56 },
+    restart: { x: 250, y: 294, width: 300, height: 56 }
   };
+  const pauseButton = { x: 324, y: 444, width: 152, height: 56 };
+  const cpuPauseButton = { x: 672, y: 444, width: 124, height: 56 };
+  const teamButtons = [0, 1].map(i => ({
+    shoot: { x: i ? 648 : 4, y: 444, width: 148, height: 56 },
+    change: { x: i ? 492 : 160, y: 444, width: 148, height: 56 }
+  }));
 
   // Sonidos opcionales: respetan el silencio global del motor si está disponible.
   function sfx(name) {
@@ -134,7 +140,7 @@ function registerGame() {
   }
 
   function resetPositions(kickoffTeamIndex = null) {
-    teams.forEach(team => { team.controlledIndex = 6; });
+    teams.forEach(team => { team.controlledIndex = 6; team.stick = null; });
     possession = null;
     intendedPassReceiver = null;
     if (gameMode === 'cpu' && kickoffTeamIndex !== null) {
@@ -209,12 +215,23 @@ function registerGame() {
     if (value && gameState !== 'playing' && gameState !== 'penalties') return;
     paused = value;
     keys.clear();
+    teams.forEach(team => { team.stick = null; });
     updateLabel();
+  }
+
+  function activeStick(player) {
+    const team = teams[player.teamIndex], stick = team.stick;
+    return team.controlledIndex === player.index && stick && Math.hypot(stick.dx, stick.dy) > 8 ? stick : null;
   }
 
   function movePlayer(player, up, down, left, right, delta) {
     let moveX = Number(keys.has(right)) - Number(keys.has(left));
     let moveY = Number(keys.has(down)) - Number(keys.has(up));
+    const stick = activeStick(player);
+    if (stick) {
+      moveX = stick.dx;
+      moveY = stick.dy;
+    }
     const magnitude = Math.hypot(moveX, moveY);
     if (magnitude > 0) {
       moveX /= magnitude;
@@ -598,8 +615,9 @@ function registerGame() {
           ball.x = player.x + normalX * minDistance;
           ball.y = player.y + normalY * minDistance;
           const push = Math.max(2.2, Math.hypot(ball.vx, ball.vy) * 0.8);
-          ball.vx = normalX * push + (keys.size ? player.facingX * 0.9 : 0);
-          ball.vy = normalY * push + (keys.size ? player.facingY * 0.9 : 0);
+          const moving = keys.size || activeStick(player);
+          ball.vx = normalX * push + (moving ? player.facingX * 0.9 : 0);
+          ball.vy = normalY * push + (moving ? player.facingY * 0.9 : 0);
         }
       }
       if (gameMode === 'cpu') claimLooseBall();
@@ -1014,7 +1032,7 @@ function registerGame() {
 
     const labels = gameMode === 'cpu'
       ? ['CPU 1', 'CPU 2']
-      : ['J1 · WASD + F', 'J2 · Flechas + Intro'];
+      : teams.map(team => `${team.name}: ${team.players[team.controlledIndex].name}`);
     ctx.font = font(18, 600);
     [[14, 'left', 24, labels[0]], [786, 'right', 776, labels[1]]].forEach(([edge, align, textX, label]) => {
       const labelWidth = Math.min(210, ctx.measureText(label).width + 20);
@@ -1074,14 +1092,14 @@ function registerGame() {
     ctx.font = font(18, 500);
     ctx.fillText('Dos jugadores: 3 minutos o 5 goles', width / 2, 180, 520);
     ctx.fillText('CPU: 5 minutos · 4-4 gol de oro · empate: penaltis', width / 2, 206, 520);
-    panelButton(introButtons.humans, 'DOS JUGADORES', 'Espacio o clic', '#1768ad');
-    panelButton(introButtons.cpu, 'CPU 1 vs CPU 2', 'Tecla 2 o clic', '#2c8750');
+    panelButton(introButtons.humans, 'DOS JUGADORES', 'Toca o pulsa Espacio', '#1768ad');
+    panelButton(introButtons.cpu, 'CPU 1 vs CPU 2', 'Toca o pulsa 2', '#2c8750');
     ctx.fillStyle = '#a9cefa';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = font(18, 600);
-    ctx.fillText('J1 blancos: WASD + F · J2 azules: flechas + Intro', width / 2, 346, 520);
-    ctx.fillText('Ctrl izq./der.: cambiar de jugador · P: pausa', width / 2, 376, 520);
+    ctx.fillText('Arrastra en tu mitad para moverte y toca «Chutar».', width / 2, 346, 520);
+    ctx.fillText('Blancos: WASD + F · Azules: flechas + Intro', width / 2, 376, 520);
     ctx.restore();
   }
 
@@ -1273,26 +1291,35 @@ function registerGame() {
     } else if (gameState === 'penalties') {
       drawPenalties();
     }
-    if (gameState === 'playing') drawBottomPill();
+    if (gameState === 'playing' || gameState === 'penalties') {
+      ctx.save();
+      if (gameMode === 'humans') {
+        teamButtons.forEach(({ shoot, change }, i) => {
+          const color = i ? '#1757b5' : '#334660';
+          panelButton(shoot, 'Chutar', '', color);
+          panelButton(change, 'Cambiar', '', color);
+        });
+      } else if (gameState === 'playing') drawBottomPill();
+      panelButton(gameMode === 'cpu' ? cpuPauseButton : pauseButton, 'Pausa · P', '', '#603b9c');
+      ctx.restore();
+    }
     if (paused) drawPauseScreen();
   }
 
   function drawBottomPill() {
     const message = actionMessage
       ? (cpuGoldenGoal ? '¡GOL DE ORO! El siguiente decide ⚽' : actionMessage)
-      : gameMode === 'cpu'
-        ? 'CPU 1 vs CPU 2 · P: pausa'
-        : 'Ctrl izq./der.: cambiar de jugador · P: pausa';
+      : 'CPU 1 contra CPU 2';
     ctx.save();
     ctx.fillStyle = 'rgba(8,30,58,0.86)';
     ctx.beginPath();
-    ctx.roundRect(120, 456, 560, 32, 12);
+    ctx.roundRect(16, 456, 642, 32, 12);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.font = font(18, 600);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(message, width / 2, 472, 530);
+    ctx.fillText(message, 337, 472, 622);
     ctx.restore();
   }
 
@@ -1371,7 +1398,31 @@ function registerGame() {
       startMatch(insideButton(point, introButtons.cpu) ? 'cpu' : 'humans');
     } else if (gameState === 'gameOver') {
       startMatch(gameMode);
+    } else if (insideButton(point, gameMode === 'cpu' ? cpuPauseButton : pauseButton)) {
+      setPaused(true);
+    } else if (gameState === 'playing' && gameMode === 'humans') {
+      const side = point.x < width / 2 ? 0 : 1;
+      const team = teams[side], buttons = teamButtons[side];
+      if (insideButton(point, buttons.shoot)) kickWithTeam(team);
+      else if (insideButton(point, buttons.change)) switchPlayer(team);
+      else if (!team.stick) {
+        team.stick = { id: event.pointerId, x: point.x, y: point.y, dx: 0, dy: 0 };
+        canvas.setPointerCapture(event.pointerId);
+      }
     }
+  }
+
+  function handlePointerMove(event) {
+    const team = teams.find(t => t.stick?.id === event.pointerId);
+    if (!team) return;
+    const point = pointerPosition(event);
+    team.stick.dx = point.x - team.stick.x;
+    team.stick.dy = point.y - team.stick.y;
+  }
+
+  function releaseStick(event) {
+    const team = teams.find(t => t.stick?.id === event.pointerId);
+    if (team) team.stick = null;
   }
 
   function loop(timestamp = 0) {
@@ -1388,6 +1439,8 @@ function registerGame() {
   window.addEventListener('blur', handleBlur);
   document.addEventListener('visibilitychange', handleVisibility);
   canvas.addEventListener('pointerdown', handlePointerDown);
+  canvas.addEventListener('pointermove', handlePointerMove);
+  canvas.addEventListener('lostpointercapture', releaseStick);
   randomizeTeams();
   setGameState('intro');
   canvas.focus();
@@ -1400,6 +1453,8 @@ function registerGame() {
     window.removeEventListener('blur', handleBlur);
     document.removeEventListener('visibilitychange', handleVisibility);
     canvas.removeEventListener('pointerdown', handlePointerDown);
+    canvas.removeEventListener('pointermove', handlePointerMove);
+    canvas.removeEventListener('lostpointercapture', releaseStick);
     keys.clear();
     animationFrame = null;
   };

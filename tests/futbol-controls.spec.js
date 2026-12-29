@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { touchCanvas } from './helpers.js';
 
 test.beforeEach(async ({ page }) => {
-  await page.setContent('<canvas id="gameCanvas" tabindex="0"></canvas>');
+  await page.setContent('<canvas id="gameCanvas" tabindex="0" style="touch-action:none"></canvas>');
   await page.evaluate(() => {
     const ctx = document.querySelector('canvas').getContext('2d');
     const translate = ctx.translate.bind(ctx);
@@ -35,6 +36,40 @@ async function key(page, code, type = 'keydown', repeat = false) {
 async function frame(page) {
   return page.evaluate(() => window.step());
 }
+
+test('dos dedos controlan los equipos, soltar detiene el movimiento y tocar permite chutar', async ({ page }) => {
+  const touch = await touchCanvas(page);
+  await touch('touchStart', [[240, 270]]);
+  await touch('touchEnd');
+  const before = await frame(page);
+  await touch('touchStart', [[110, 200], [690, 200]]);
+  await touch('touchMove', [[180, 200], [690, 300]]);
+  const moved = await page.evaluate(() => {
+    for (let i = 0; i < 10; i++) window.step();
+    return window.step();
+  });
+  expect(moved[6].x).toBeGreaterThan(before[6].x);
+  expect(moved[13].y).toBeGreaterThan(before[13].y);
+  await touch('touchEnd');
+  const stopped = await frame(page);
+  expect(stopped[6]).toEqual(moved[6]);
+  expect(stopped[13]).toEqual(moved[13]);
+  await touch('touchStart', [[75, 470]]);
+  await touch('touchEnd');
+  expect((await frame(page))[14].x).toBeGreaterThan(stopped[14].x);
+  await touch('touchStart', [[400, 470]]);
+  await touch('touchEnd');
+  await expect(page.locator('canvas')).toHaveAttribute('aria-label', /Partido en pausa/);
+  await touch('touchStart', [[400, 260]]);
+  await touch('touchEnd');
+  await expect(page.locator('canvas')).not.toHaveAttribute('aria-label', /Partido en pausa/);
+  await touch('touchStart', [[110, 200]]);
+  await touch('touchMove', [[110, 110]]);
+  const moving = await frame(page);
+  expect(moving[6].y).toBeLessThan(stopped[6].y);
+  await touch('touchCancel');
+  expect((await frame(page))[6]).toEqual(moving[6]);
+});
 
 test('Ctrl switches each team to its nearest player', async ({ page }) => {
   await key(page, 'Space');

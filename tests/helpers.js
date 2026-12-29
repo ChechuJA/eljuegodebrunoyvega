@@ -1,5 +1,18 @@
 import { expect } from '@playwright/test';
 
+// Permite mantener dos dedos a la vez en los partidos, incluso con el lienzo escalado.
+export async function touchCanvas(page) {
+  const canvas = page.locator('#gameCanvas');
+  const box = await canvas.boundingBox();
+  const session = await page.context().newCDPSession(page);
+  return (type, points = []) => session.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: points.map(([x, y], id) => ({
+      id, x: box.x + x * box.width / 800, y: box.y + y * box.height / 500
+    }))
+  });
+}
+
 export function collectErrors(page) {
   const errors = [];
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));

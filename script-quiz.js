@@ -387,7 +387,7 @@ window.registerGame = function () {
     A.emoji(ctx, '💡', FB.x + 30, FB.y + FB.h / 2, 30, { shadow: false });
     drawFit(ctx, fitsOf(ctx, s.q).fact, FB.x + 54 + (FB.w - 70) / 2, FB.y, FB.h, { color: '#26335f', weight: 600 });
     ctx.restore();
-    g.ui.button('next', 566, 424, 124, 64, s.idx >= TOTAL - 1 ? 'Final ▶' : 'Siguiente ▶', { color: '#34b36b', size: 20 });
+    g.ui.button('next', 566, 424, 124, 64, s.idx >= TOTAL - 1 ? 'Final ▶' : 'Siguiente ▶', { color: '#34b36b', size: 20, onClick: () => next(s, g) });
   }
 
   return K.start({

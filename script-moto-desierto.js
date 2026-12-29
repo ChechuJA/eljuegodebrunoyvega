@@ -407,6 +407,11 @@ window.registerGame = function () {
     K.text(ctx, '🏁', x0 + w + 22, y + h / 2, { size: 22 });
   }
 
+  const brakePad = { x: 16, y: 422, w: 148, h: 62 };
+  function pressingBrake({ x, y, down }) {
+    return down && x >= brakePad.x && x <= brakePad.x + brakePad.w && y >= brakePad.y && y <= brakePad.y + brakePad.h;
+  }
+
   // ---------- juego ----------
   return K.start({
     id: 'moto-desierto', title: 'Moto en el desierto', typing: false,
@@ -424,11 +429,12 @@ window.registerGame = function () {
     update(s, dt, g) {
       s.hint = Math.max(0, s.hint - dt); s.inv = Math.max(0, s.inv - dt);
       s.moodT -= dt; if (s.moodT <= 0 && s.crashT <= 0) s.mood = 'happy';
-      const px = g.pointer.x, pd = g.pointer.down;
+      const braking = pressingBrake(g.pointer);
+      const px = g.pointer.x, pd = g.pointer.down && !braking;
       const key = (a, b) => (g.isDown(a) || g.isDown(b));
       const inp = {
         throttle: !s.out && s.crashT <= 0 && !s.finishing && s.fuel > 0 && (key('Space', 'ArrowUp') || g.isDown('KeyW') || pd),
-        brake: key('ArrowDown', 'KeyS'),
+        brake: key('ArrowDown', 'KeyS') || braking,
         tilt: ((key('ArrowRight', 'KeyD') || (pd && px > 500)) ? 1 : 0) - ((key('ArrowLeft', 'KeyA') || (pd && px < 300)) ? 1 : 0)
       };
       if (s.finishing || s.out) inp.tilt = 0;
@@ -490,6 +496,9 @@ window.registerGame = function () {
       }
       drawFuel(ctx, s, t);
       drawProgress(ctx, s);
+      const { x, y, w, h } = brakePad;
+      K.panel(ctx, x, y, w, h, { fill: pressingBrake(g.pointer) ? '#852343' : '#bd2952', stroke: '#fff', radius: 18 });
+      K.text(ctx, 'Frenar ↓', x + w / 2, y + h / 2, { size: 24, color: '#fff', weight: 700 });
       g.ui.hud({ score: s.score, level: `${Math.floor(s.maxX / 10)} m`, lives: s.lives, maxLives: 3, best: g.bestValue || undefined });
     }
   });

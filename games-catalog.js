@@ -210,7 +210,7 @@ window.GAMES_CATALOG = [
   { id: 'moto-desierto', file: 'script-moto-desierto.js', title: 'Moto en el desierto', emoji: '🏍️', color: '#a47148', ages: [7, 10], category: 'accion',
     tagline: 'Salta rampas, recoge monedas y cruza las dunas hasta la meta.',
     goal: 'Cruza 1800 metros de desierto con tu moto: salta las rampas, recoge monedas y latas de gasolina ⛽ y llega a la meta. Tienes 3 intentos (corazones). Si te caes, ¡Uy! Otra vez: sales de nuevo sin daño. Los aterrizajes limpios y las volteretas dan puntos extra.',
-    controls: [['Espacio / ↑ / W', 'Acelerar'], ['↓ / S', 'Frenar'], ['← → / A D', 'Inclinar la moto en el aire'], ['🖱️ / 👆', 'Mantén pulsado para acelerar; pulsa a la izquierda o a la derecha para inclinar'], ['P', 'Pausa']],
+    controls: [['Espacio / ↑ / W', 'Acelerar'], ['↓ / S', 'Frenar'], ['← → / A D', 'Inclinar la moto en el aire'], ['🖱️ / 👆', 'Mantén pulsado para acelerar. Toca los lados para inclinar o el botón Frenar para ir más despacio.'], ['P', 'Pausa']],
     tip: 'Acelera en las rampas para saltar lejos. Antes de aterrizar, deja la moto casi recta con el suelo.',
     score: { key: 'motoDesiertoHigh', name: 'motoDesiertoHighName', unit: 'puntos' } },
   { id: 'flappy', file: 'script-flappy.js', title: 'Pajarito volador', emoji: '🐦', color: '#1c9ad6', ages: [6, 10], category: 'accion',
@@ -227,16 +227,16 @@ window.GAMES_CATALOG = [
     score: { key: 'huertoHighScore', name: 'huertoHighName', unit: 'puntos' } },
 
   // ---------- 🎲 Deportes y mesa ----------
-  { id: 'ping-pong', file: 'script-ping-pong.js', title: 'Ping Pong', emoji: '🏓', color: '#e64980', ages: [5, 10], category: 'mesa', players: 2, keyboard: true,
+  { id: 'ping-pong', file: 'script-ping-pong.js', title: 'Ping Pong', emoji: '🏓', color: '#e64980', ages: [5, 10], category: 'mesa', players: 2,
     tagline: 'Juega contra el ordenador o con un amigo.',
     goal: 'Elige tu personaje y devuelve la pelota. Gana quien consiga más puntos.',
-    controls: [['A Z', 'Pala izquierda: arriba y abajo'], ['↑ ↓', 'Pala derecha (dos personas)'], ['1 2 3', 'Elegir modo de juego'], ['Espacio', 'Empezar'], ['P', 'Pausa']],
+    controls: [['👆', 'Toca el modo y dos personajes. Pulsa Jugar y arrastra en tu lado.'], ['A Z', 'Mover la pala izquierda'], ['↑ ↓', 'Mover la pala derecha'], ['1 2 3', 'Elegir modo de juego'], ['Espacio', 'Empezar'], ['P', 'Pausa']],
     tip: 'Golpea con el borde de la pala para dar efecto.',
     score: null },
-  { id: 'futbol', file: 'script-futbol.js', title: 'Fútbol', emoji: '⚽', color: '#2f9e44',   ages: [5, 10], category: 'mesa', players: 2, keyboard: true,
+  { id: 'futbol', file: 'script-futbol.js', title: 'Fútbol', emoji: '⚽', color: '#2f9e44',   ages: [5, 10], category: 'mesa', players: 2,
     tagline: 'Partido de fútbol para dos.',
     goal: 'Marca más goles que tu rival antes de que acabe el partido.',
-    controls: [['W A S D', 'Jugador 1 (blancos): moverse'], ['F', 'Jugador 1: chutar'], ['← ↑ → ↓', 'Jugador 2 (azules): moverse'], ['Intro', 'Jugador 2: chutar'], ['Ctrl · P', 'Cambiar de jugador · Pausa']],
+    controls: [['👆', 'Arrastra en tu mitad para moverte. Toca Chutar o Cambiar.'], ['W A S D · F', 'Blancos: moverse y chutar'], ['← ↑ → ↓ · Intro', 'Azules: moverse y chutar'], ['Ctrl · P', 'Cambiar de jugador · Pausa']],
     tip: 'Pasa antes de chutar: ¡el fútbol es de equipo!',
     score: null },
   { id: 'cartas-colores', file: 'script-cartas-colores.js', title: 'Cartas de colores', emoji: '🎴', color: '#c92a2a', ages: [6, 10], category: 'mesa', players: 2,
@@ -274,7 +274,7 @@ window.GAMES_CATALOG = [
   { id: 'planeta-azul', file: 'script-planeta-azul.js', title: 'Planeta azul', emoji: '🌊', color: '#1971c2', ages: [7, 10], category: 'planeta',
     tagline: 'Protege los océanos de la basura.',
     goal: 'Gira el satélite imán alrededor de la Tierra y atrapa la basura de plástico antes de que caiga al océano. ¡Llena el medidor para que el planeta brille!',
-    controls: [['← →', 'Girar el satélite'], ['Espacio', 'Lanzar el imán'], ['🖱️', 'o mueve y haz clic']],
+    controls: [['👆', 'Arrastra para girar y toca para activar el imán'], ['← →', 'Girar el satélite'], ['Espacio', 'Lanzar el imán']],
     tip: 'El imán tarda unos segundos en recargarse: elige bien el momento.',
     score: { key: 'planetaAzulPuntos', name: 'planetaAzulName', unit: 'puntos' } },
   { id: 'recicla', file: 'script-recicla.js', title: 'Recicla y gana', emoji: '♻️', color: '#2b8a3e', ages: [5, 10], category: 'planeta',
@@ -318,4 +318,4 @@ window.GAMES_CATALOG = [
 ];
 
 // Súbelo (AAAA.MM.DD-n) al cambiar cualquier script-*.js para que los navegadores no usen la versión en caché.
-window.GAMES_VERSION = '2026.12.29-3';
+window.GAMES_VERSION = '2026.12.29-4';

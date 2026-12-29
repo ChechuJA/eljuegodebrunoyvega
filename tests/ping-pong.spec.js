@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { touchCanvas } from './helpers.js';
 
 test.beforeEach(async ({ page }) => {
-  await page.setContent('<canvas id="gameCanvas" tabindex="0" style="width:640px;height:400px"></canvas>');
+  await page.setContent('<canvas id="gameCanvas" tabindex="0" style="width:640px;height:400px;touch-action:none"></canvas>');
   await page.evaluate(() => {
     let seed = 42;
     Math.random = () => {
@@ -72,6 +73,27 @@ test('scaled mouse selection chooses characters and mode', async ({ page }) => {
   await canvas.click({ position: { x: 620 * 0.8, y: 330 * 0.8 } });
   await canvas.click({ position: { x: 400 * 0.8, y: 417 * 0.8 } });
   await expect(canvas).toHaveAttribute('aria-label', /Yo contra CPU.*Alejandra contra Atenea/);
+});
+
+test('dos dedos mueven las palas por separado y se puede pausar sin teclado', async ({ page }) => {
+  const touch = await touchCanvas(page);
+  for (const point of [[660, 69], [290, 220], [620, 330], [400, 417]]) {
+    await touch('touchStart', [point]);
+    await touch('touchEnd');
+  }
+  await expect(page.locator('canvas')).toHaveAttribute('aria-label', /Partido en curso.*Dos personas/);
+  await touch('touchStart', [[120, 250], [680, 250]]);
+  await touch('touchMove', [[120, 100], [680, 400]]);
+  const { paddles } = await page.evaluate(() => window.step());
+  expect(paddles[0][1]).toBeCloseTo(60, 0);
+  expect(paddles[1][1]).toBeCloseTo(360, 0);
+  await touch('touchEnd');
+  await touch('touchStart', [[400, 45]]);
+  await touch('touchEnd');
+  await expect(page.locator('canvas')).toHaveAttribute('aria-label', /Partido en pausa/);
+  await touch('touchStart', [[400, 310]]);
+  await touch('touchEnd');
+  await expect(page.locator('canvas')).toHaveAttribute('aria-label', /Partido en curso/);
 });
 
 test('human controls are independent and solo mode delegates the right paddle', async ({ page }) => {

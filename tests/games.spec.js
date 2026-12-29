@@ -1,6 +1,52 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { collectErrors, openMenu, startFromMenu } from './helpers.js';
+import { collectErrors, openMenu, startFromMenu, touchCanvas } from './helpers.js';
+
+test.describe('Controles táctiles', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 412, height: 892 } });
+
+  async function play(page, id) {
+    await openMenu(page);
+    await page.locator(`.card[data-id="${id}"]`).tap();
+    await page.locator('#helpGo').tap();
+    await page.waitForFunction(() => window.GameKit?.current?.state === 'playing');
+    return touchCanvas(page);
+  }
+
+  for (const id of ['quiz', 'constelaciones']) {
+    test(`${id}: Siguiente permite avanzar sin teclado`, async ({ page }) => {
+      const touch = await play(page, id);
+      const points = id === 'quiz' ? [[250, 275]] : await page.evaluate(() => GameKit.current.s.fig.pts);
+      for (const point of points) {
+        await touch('touchStart', [point]);
+        await touch('touchEnd');
+      }
+      await page.waitForFunction(() => {
+        const s = GameKit.current.s;
+        return s.fbAge > 0.35 || (s.phase === 'done' && s.fa - s.doneAt > 1.1);
+      });
+      await touch('touchStart', [[630, 455]]);
+      await touch('touchEnd');
+      expect(await page.evaluate(() => GameKit.current.s.idx ?? GameKit.current.s.fi)).toBe(1);
+    });
+  }
+
+  test('Planeta azul: un toque corto lleva el satélite hasta el lado elegido', async ({ page }) => {
+    const touch = await play(page, 'planeta-azul');
+    await touch('touchStart', [[550, 276]]);
+    await touch('touchEnd');
+    await expect.poll(() => page.evaluate(() => GameKit.current.s.sat)).toBeCloseTo(0, 1);
+  });
+
+  test('Moto: se puede acelerar y frenar manteniendo el dedo', async ({ page }) => {
+    const touch = await play(page, 'moto-desierto');
+    await touch('touchStart', [[400, 270]]);
+    await expect.poll(() => page.evaluate(() => GameKit.current.s.vx)).toBeGreaterThan(220);
+    await touch('touchMove', [[90, 450]]);
+    await expect.poll(() => page.evaluate(() => GameKit.current.s.vx)).toBeLessThan(140);
+    await touch('touchEnd');
+  });
+});
 
 test.describe('Menú y juegos clásicos', () => {
   test('la página principal carga sin errores y enseña las categorías', async ({ page }) => {

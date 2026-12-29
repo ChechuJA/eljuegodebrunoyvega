@@ -15,8 +15,8 @@ debe hacerla una persona adulta. Si Android pide autorización, concédela solo 
 que hayas usado y retírala después. No hace falta dar permisos a la aplicación.
 
 El paquete incluye los 48 juegos y la fuente local. Funciona sin conexión desde el primer
-arranque en Android 9 o posterior con WebView actualizado. Los juegos marcados con ⌨️
-siguen necesitando teclado físico. Gira el móvil para jugar en horizontal. **Atrás** sale
+arranque en Android 9 o posterior con WebView actualizado. Hay 42 juegos con controles
+táctiles. Solo los 6 de mecanografía (⌨️) necesitan teclado físico. Gira el móvil para jugar en horizontal. **Atrás** sale
 de pantalla completa, vuelve al menú o cierra la aplicación. El nombre y los récords se
 guardan en la aplicación, separados de los del navegador.
 
@@ -98,8 +98,8 @@ _Para jugar solo o con otra persona._
 | --- | --- | --- |
 | 🔴 **4 en raya** 👥 | 5–10 | Alinea cuatro fichas antes que el rival. |
 | ♟️ **Ajedrez** 👥 | 8–10 | El juego de estrategia más famoso. |
-| 🏓 **Ping Pong** ⌨️ 👥 | 5–10 | Juega contra el ordenador o con un amigo. |
-| ⚽ **Fútbol** ⌨️ 👥 | 5–10 | Partido de fútbol para dos. |
+| 🏓 **Ping Pong** 👥 | 5–10 | Juega contra el ordenador o con un amigo. |
+| ⚽ **Fútbol** 👥 | 5–10 | Partido de fútbol para dos. |
 | 🎴 **Cartas de colores** 👥 | 6–10 | Juego de cartas: ¡quédate sin ninguna! |
 
 ### 🌍 Acción por el Clima (6)
@@ -149,6 +149,7 @@ Las postales se guardan en `game-data.js` y funcionan sin conexión. Fuentes:
 
 ### Controles del Ping Pong 🏓
 
+- **Pantalla táctil**: toca el modo, elige dos personajes y pulsa **Jugar**. Arrastra el dedo en tu mitad para mover la pala. Toca **Pausa** arriba para descansar.
 - **Menú**: elige modo con `1`, `2` o `3`. Selecciona los dos personajes con clic o con las flechas y `Enter`. Pulsa `Espacio` o **Jugar** cuando estén elegidos.
 - **CPU contra CPU**: ambas raquetas juegan solas.
 - **Yo contra CPU**: controlas la izquierda con `A`/`Z` y la CPU la derecha.
@@ -158,6 +159,7 @@ Las postales se guardan en `game-data.js` y funcionan sin conexión. Fuentes:
 
 ### Controles del Fútbol ⚽
 
+- **Pantalla táctil**: toca **Dos jugadores**. Arrastra en la mitad izquierda para mover a los blancos o en la derecha para mover a los azules. Suelta para parar. Usa **Cambiar** y **Chutar** en tu lado. Los dos equipos pueden moverse a la vez.
 - **Inicio**: `Espacio` o `Enter` para dos personas, `2` para CPU contra CPU.
 - **Blancos**: `W A S D` para moverse, `F` para chutar y `Ctrl` izquierdo para controlar al compañero más cercano al balón.
 - **Azules**: flechas para moverse, `Enter` para chutar y `Ctrl` derecho para cambiar de jugador.

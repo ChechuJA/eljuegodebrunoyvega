@@ -70,6 +70,8 @@ function registerGame(){
 
   // Controls state
   const keys = {};
+  const fingers = new Map();
+  const pauseButton = { x: 316, y: 18, width: 168, height: 58 };
   const maxScore = 5; // Win condition
 
   // Efectos solo visuales: no influyen en la simulación.
@@ -78,14 +80,15 @@ function registerGame(){
     { light: '#ffcaa8', main: '#ff6b35', dark: '#bf3f14', text: '#ff8a5c' }
   ];
   const confettiColors = ['#ffd23f', '#ff6b6b', '#4ecdc4', '#6c8cff', '#ff9ff3', '#7bd88f'];
-  const playButton = { x: 250, y: 398, width: 300, height: 42 };
+  const modeButtons = modes.map((_, i) => ({ x: 19 + i * 257, y: 46, width: 248, height: 56 }));
+  const playButton = { x: 250, y: 393, width: 300, height: 56 };
   const pauseButtons = {
-    resume: { x: 250, y: 288, width: 300, height: 46 },
-    menu: { x: 250, y: 346, width: 300, height: 46 }
+    resume: { x: 250, y: 280, width: 300, height: 56 },
+    menu: { x: 250, y: 344, width: 300, height: 56 }
   };
   const endButtons = {
-    again: { x: 230, y: 350, width: 340, height: 46 },
-    menu: { x: 230, y: 406, width: 340, height: 46 }
+    again: { x: 230, y: 342, width: 340, height: 56 },
+    menu: { x: 230, y: 406, width: 340, height: 56 }
   };
   let trail = [];
   let hitFlash = null;
@@ -377,9 +380,9 @@ function registerGame(){
     ctx.textAlign = 'center';
     ctx.font = font(30, 700);
     ctx.fillText('🏓 Elige tu equipo de Ping Pong', 400, 37, 760);
-    modes.forEach((mode, index) => panel(19 + index * 257, 51, 248, 36, `${index + 1}. ${mode.label}`, modeIndex === index));
-    panel(19, 99, 375, 38, `Izquierda: ${characters[selected[0]].name}`, selectionStage === 0, palettes[0].text);
-    panel(406, 99, 375, 38, `Derecha: ${characters[selected[1]].name}`, selectionStage === 1, palettes[1].text);
+    modeButtons.forEach(({ x, y, width, height }, i) => panel(x, y, width, height, `${i + 1}. ${modes[i].label}`, modeIndex === i));
+    panel(19, 110, 375, 30, `Izquierda: ${characters[selected[0]].name}`, selectionStage === 0, palettes[0].text);
+    panel(406, 110, 375, 30, `Derecha: ${characters[selected[1]].name}`, selectionStage === 1, palettes[1].text);
     ctx.font = font(18, 500);
     ctx.fillStyle = '#dbedff';
     ctx.fillText(selectionStage < 2 ? `Elige personaje para la ${selectionStage === 0 ? 'izquierda' : 'derecha'}` : '¡Todo listo! Pulsa ESPACIO o Jugar', 400, 160, 760);
@@ -409,8 +412,8 @@ function registerGame(){
     ctx.textAlign = 'center';
     ctx.font = font(18, 500);
     ctx.fillStyle = '#e1eaff';
-    ctx.fillText('Clic o flechas + Intro: elegir · 1/2/3: modo · Espacio: jugar', 400, 463, 770);
-    ctx.fillText('A/Z: izquierda · ↑/↓: derecha (dos personas) · P: pausa · Gana quien llegue a 5', 400, 487, 770);
+    ctx.fillText('Toca o usa flechas + Intro para elegir · 1/2/3: modo · Espacio: jugar', 400, 467, 770);
+    ctx.fillText('Arrastra en tu lado · A/Z: izquierda · ↑/↓: derecha · Gana quien llegue a 5', 400, 487, 770);
     ctx.restore();
   }
 
@@ -446,11 +449,11 @@ function registerGame(){
     ctx.save();
     drawScoreBox(0);
     drawScoreBox(1);
-    pill(316, 18, 168, 58);
+    pill(pauseButton.x, pauseButton.y, pauseButton.width, pauseButton.height);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffd23f';
     ctx.font = font(18, 700);
-    ctx.fillText(`Gana a ${maxScore}`, 400, 43);
+    ctx.fillText('Pausa · P', 400, 43);
     ctx.fillStyle = '#fff';
     ctx.font = font(18, 500);
     ctx.fillText(modes[modeIndex].label, 400, 66, 156);
@@ -584,8 +587,8 @@ function registerGame(){
       ctx.fillStyle = '#fff';
       ctx.textAlign = 'center';
       const controls = modes[modeIndex].id === 'cpu' ? 'Partido automático' :
-        modes[modeIndex].id === 'solo' ? 'A/Z: tu raqueta · Derecha: CPU' : 'A/Z: izquierda · ↑/↓: derecha';
-      ctx.fillText(`${controls}  ·  P: pausa  ·  Esc: selección`, 400, 484, 580);
+        modes[modeIndex].id === 'solo' ? 'Arrastra la pala izquierda o usa A/Z' : 'Arrastra en tu lado · A/Z o ↑/↓';
+      ctx.fillText(`${controls}  ·  Gana a ${maxScore}  ·  Esc: selección`, 400, 484, 580);
       ctx.restore();
     }
     if (gameState === 'gameOver') drawEndScreen();
@@ -602,6 +605,7 @@ function registerGame(){
 
   function clearKeys() {
     Object.keys(keys).forEach(key => delete keys[key]);
+    fingers.clear();
   }
 
   function chooseCharacter(index) {
@@ -627,13 +631,34 @@ function registerGame(){
     clearKeys();
   }
 
-  function handleClick(event) {
+  function movePaddle(event) {
+    const paddle = fingers.get(event.pointerId);
+    if (!paddle || gameState !== 'playing') return;
+    const bounds = canvas.getBoundingClientRect();
+    const y = (event.clientY - bounds.top) * canvas.height / bounds.height;
+    paddle.y = Math.max(0, Math.min(canvas.height - paddle.height, y - paddle.height / 2));
+  }
+
+  function releasePaddle(event) {
+    fingers.delete(event.pointerId);
+  }
+
+  function handlePointerDown(event) {
     unlockAudio();
     const bounds = canvas.getBoundingClientRect();
     const x = (event.clientX - bounds.left) * canvas.width / bounds.width;
     const y = (event.clientY - bounds.top) * canvas.height / bounds.height;
     const contains = rect => x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height;
-    if (gameState === 'paused') {
+    if (gameState === 'playing') {
+      const mode = modes[modeIndex].id;
+      if (contains(pauseButton)) togglePause();
+      else if (mode !== 'cpu') {
+        const paddle = mode === 'solo' || x < canvas.width / 2 ? paddle1 : paddle2;
+        fingers.set(event.pointerId, paddle);
+        canvas.setPointerCapture(event.pointerId);
+        movePaddle(event);
+      }
+    } else if (gameState === 'paused') {
       if (contains(pauseButtons.resume)) togglePause();
       else if (contains(pauseButtons.menu)) goToSelection();
     } else if (gameState === 'gameOver') {
@@ -641,7 +666,7 @@ function registerGame(){
       else if (contains(endButtons.menu)) goToSelection();
     } else if (gameState === 'intro') {
       if (y >= 51 && y <= 87) {
-        const index = modes.findIndex((mode, i) => contains({ x: 19 + i * 257, y: 51, width: 248, height: 36 }));
+        const index = modeButtons.findIndex(contains);
         if (index >= 0) modeIndex = index;
       } else if (y >= 99 && y <= 137) {
         if (x >= 19 && x <= 394) selectionStage = 0;
@@ -717,7 +742,9 @@ function registerGame(){
   window.addEventListener('keyup', handleKeyUp);
   window.addEventListener('blur', handleBlur);
   document.addEventListener('visibilitychange', handleVisibility);
-  canvas.addEventListener('click', handleClick);
+  canvas.addEventListener('pointerdown', handlePointerDown);
+  canvas.addEventListener('pointermove', movePaddle);
+  canvas.addEventListener('lostpointercapture', releasePaddle);
   canvas.focus();
   updateLabel();
   draw();
@@ -731,7 +758,9 @@ function registerGame(){
     window.removeEventListener('keyup', handleKeyUp);
     window.removeEventListener('blur', handleBlur);
     document.removeEventListener('visibilitychange', handleVisibility);
-    canvas.removeEventListener('click', handleClick);
+    canvas.removeEventListener('pointerdown', handlePointerDown);
+    canvas.removeEventListener('pointermove', movePaddle);
+    canvas.removeEventListener('lostpointercapture', releasePaddle);
     clearKeys();
     if (previousLabel === null) canvas.removeAttribute('aria-label');
     else canvas.setAttribute('aria-label', previousLabel);

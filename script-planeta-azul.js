@@ -134,7 +134,6 @@ window.registerGame = function () {
       const dir = (g.isDown('ArrowRight') || g.isDown('KeyD') ? 1 : 0) - (g.isDown('ArrowLeft') || g.isDown('KeyA') ? 1 : 0);
       if (dir) { s.sat += dir * TURN * dt; s.aim = null; }
       else if (s.aim !== null) { const d = angDiff(s.aim, s.sat); s.sat += clamp(d, -5.5 * dt, 5.5 * dt); }
-      if (!g.pointer.inside) s.aim = null;
       const lv = levelOf(s);
       s.spawnIn -= dt;
       if (s.spawnIn <= 0 && s.items.length < 3 + lv) { spawn(s); s.spawnIn = Math.max(0.7, 2.0 - 0.28 * lv) * rnd(0.8, 1.2); }
