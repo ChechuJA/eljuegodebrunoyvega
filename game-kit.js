@@ -270,7 +270,7 @@
       countdown: 0, overAge: 0, shakeFree: false, sessions: 0
     };
     let raf = 0, last = 0, alive = true, buttons = [], nextButtons = [], timers = [], clock = 0, inOverlay = false;
-    let resumeLock = 0;
+    let resumeLock = 0, card = null;
     const listeners = [];
     const on = (target, ev, fn, opt) => { target.addEventListener(ev, fn, opt); listeners.push([target, ev, fn, opt]); };
 
@@ -278,6 +278,12 @@
     g.isDown = code => g.keys.has(code);
     g.after = (sec, fn) => { timers.push({ at: clock + sec, fn }); };
     g.say = msg => canvas.setAttribute('aria-label', `${cfg.title}. ${msg}`);
+    // Las fichas interactivas detienen el reloj y reciben la entrada en lugar del juego.
+    g.showCard = next => {
+      card = next;
+      buttons = []; g.keys.clear(); g.pointer.down = false;
+      g.say(card ? card.label : 'Jugando.');
+    };
     g.setBest = value => {
       if (!cfg.best) return false;
       const lowerIsBetter = cfg.best.lowerIsBetter;
@@ -293,7 +299,12 @@
     g.loadBest = () => { g.bestValue = cfg.best ? store.num(cfg.best.key, 0) : 0; return g.bestValue; };
     let pausedFrom = 'playing';
     g.pause = () => { if (g.state === 'playing' || g.state === 'ready') { pausedFrom = g.state; g.state = 'paused'; g.keys.clear(); g.say('En pausa. Pulsa Escape o Enter para seguir.'); sound.play('click'); } };
-    g.resume = () => { if (g.state === 'paused') { g.state = pausedFrom; g.keys.clear(); resumeLock = 0.15; g.say('Jugando.'); } };
+    g.resume = () => {
+      if (g.state !== 'paused') return;
+      g.state = pausedFrom; g.keys.clear(); resumeLock = card ? 0 : 0.15;
+      if (card) buttons = buttons.filter(b => !b.overlay);
+      g.say(card ? card.label : 'Jugando.');
+    };
     g.restart = () => reset();
     g.exit = () => { if (typeof window.goBack === 'function') window.goBack(); };
     g.finish = (res = {}) => {
@@ -370,6 +381,7 @@
 
     // ----- ciclo de vida -----
     function reset() {
+      card = null;
       fx.clear(); timers = []; clock = 0; buttons = []; nextButtons = [];
       g.t = 0; g.result = null; g.newBest = false; g.sessions++;
       g.loadBest();
@@ -477,23 +489,27 @@
         g.countdown -= dt;
         if (g.countdown <= 0) { g.state = 'playing'; g.say('Jugando.'); if (cfg.onStart) cfg.onStart(g.s, g); }
       }
-      if (g.state === 'playing') {
+      if (g.state === 'playing' && !card) {
         clock += dt; g.t += dt;
         if (resumeLock > 0) resumeLock -= dt;
         for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= clock) { const t = timers.splice(i, 1)[0]; t.fn(); }
         if (cfg.update) cfg.update(g.s, dt, g);
       }
-      if (g.state !== 'paused') fx.update(dt);
+      if (g.state !== 'paused' && !card) fx.update(dt);
       // dibujo
       nextButtons = [];
       ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
       ctx.clearRect(0, 0, W, H);
       ctx.save();
-      const [ox, oy] = fx.offset();
+      const [ox, oy] = card ? [0, 0] : fx.offset();
       ctx.translate(ox, oy);
       if (cfg.render) cfg.render(ctx, g.s, g);
-      fx.draw(ctx);
+      if (!card) fx.draw(ctx);
       ctx.restore();
+      if (card) {
+        nextButtons = [];
+        ctx.save(); card.render(ctx); ctx.restore();
+      }
       drawOverlays(dt);
       buttons = nextButtons;
     }
@@ -526,6 +542,7 @@
         return;
       }
       if (g.state !== 'playing' || resumeLock > 0) return;
+      if (card) { card.onKey(e); return; }
       const shortcut = buttons.find(b => b.key && noAccent(b.key) === noAccent(key));
       if (shortcut && shortcut.onClick) { shortcut.onClick(); return; }
       if (cfg.onKey) cfg.onKey(e, g.s, g);
@@ -548,7 +565,7 @@
           if (g.state === 'ready') { g.countdown = Math.min(g.countdown, 0.01); return; }
         }
         if (type === 'up' || type === 'leave') g.pointer.down = false;
-        if (g.state === 'playing' && resumeLock <= 0 && cfg.onPointer && type !== 'leave') cfg.onPointer(type, p.x, p.y, g.s, g);
+        if (!card && g.state === 'playing' && resumeLock <= 0 && cfg.onPointer && type !== 'leave') cfg.onPointer(type, p.x, p.y, g.s, g);
       };
     }
 

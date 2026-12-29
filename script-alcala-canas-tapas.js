@@ -300,12 +300,15 @@ window.registerGame = function () {
     id: 'alcala-canas-tapas',
     title: 'Alcalá: tapas y zumos',
     best: { key: 'alcalaCañasTapasRecord' },
+    onStart(s, g) { s.trip.read(g); },
     init: () => ({
+      trip: adv.trip(K.data.lugares.alcala),
       tables: TX.map((x) => ({ x, cust: null })),
       waiters: [{ who: 'bruno', x: 215, tx: 215, home: 215, ph: 0, cheerT: 0, carry: -1 }, { who: 'vega', x: 585, tx: 585, home: 585, ph: 2, cheerT: 0, carry: -1 }],
       spawned: 0, spawnT: 0.7, served: 0, lost: 0, lives: MAX_LIVES, score: 0, combo: 0, held: null, hover: -1, hoverTable: -1, cur: 1, kb: false, drag: null, endT: -1, doneT: -1
     }),
     update(s, dt, g) {
+      const previousLevel = levelOf(s.spawned);
       const active = s.tables.filter((t) => t.cust && t.cust.state !== 'out').length;
       if (s.spawned < TOTAL && s.endT < 0) {
         s.spawnT -= dt;
@@ -330,7 +333,15 @@ window.registerGame = function () {
         if (w.cheerT > 0) { w.cheerT -= dt; if (w.cheerT <= 0) w.tx = w.home; }
         w.x = lerp(w.x, w.tx, Math.min(1, dt * 7));
       }
-      if (s.endT >= 0) { s.endT -= dt; if (s.endT <= 0) finishRun(g, s); return; }
+      if (s.endT >= 0) {
+        s.endT -= dt;
+        if (s.endT <= 0) s.trip.quiz(g, { last: true, onContinue: () => finishRun(g, s) });
+        return;
+      }
+      if (levelOf(s.spawned) !== previousLevel) {
+        s.drag = null;
+        s.trip.quiz(g);
+      }
       if (s.spawned >= TOTAL && s.tables.every((t) => !t.cust)) s.endT = 0.7;
     },
     render(ctx, s, g) {

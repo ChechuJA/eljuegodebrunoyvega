@@ -107,11 +107,31 @@ _Lugares y momentos de la familia._
 
 | Juego | Edad | De qué va |
 | --- | --- | --- |
-| 🫐 **Recoge moras** | 4–8 | Llena la cesta de moras maduras. |
+| 🫐 **Recoge moras** | 4–8 | Llena la cesta en Morasverdes (Salamanca). |
 | 🌾 **Cañaveras** | 4–8 | Paseo por el campo de Cuenca. |
 | 🎅 **Alonso Noel** | 4–8 | Reparte regalos desde el trineo. |
 | 🍢 **Alcalá: tapas y zumos** | 5–10 | Sirve a los clientes de la plaza. |
 | 🧵 **Sonseca: andando se hace el camino** | 5–10 | Un paseo por La Mancha hasta Sonseca. |
+
+### Postales y preguntas de las aventuras
+
+En **Recoge moras**, **Cañaveras**, **Alcalá** y **Sonseca** hay cinco pistas por localidad.
+Lee la postal en mayúsculas sin límite de tiempo y pulsa `Espacio` o toca **SEGUIR**.
+Al cambiar de nivel o terminar la partida, responde con `V` (verdadero), `F` (falso) o
+tocando un botón. En Cañaveras hay un único recorrido y en Sonseca una pregunta por
+etapa, con 30 puntos por acierto. Las bromas solo aparecen al preguntar. Después se
+muestra siempre el dato real, también si fallas.
+
+Las postales se guardan en `game-data.js` y funcionan sin conexión. Fuentes:
+
+- **Población**: padrón municipal del INE a 1 de enero de 2025, ambos sexos:
+  [Morasverdes](https://www.ine.es/jaxiT3/Tabla.htm?t=2891) y [Cañaveras](https://www.ine.es/jaxiT3/Tabla.htm?t=2869), 230 habitantes cada uno;
+  [Alcalá de Henares](https://www.ine.es/jaxiT3/Tabla.htm?t=2881), 203 208;
+  [Sonseca](https://www.ine.es/jaxiT3/Tabla.htm?t=2902), 11 452.
+- **Morasverdes y su entorno**: [Confederación Hidrográfica del Duero](https://www.chduero.es/-/riberas-de-los-r%C3%ADos-huebra-yelte-uces-y-afluentes), [Camino Torres](https://turismo.ciudadrodrigo.es/camino-torres-2/), [muralla](https://turismociudadrodrigo.com/puertas-de-la-muralla/) y [verraco de Ciudad Rodrigo](https://turismociudadrodrigo.com/tiempos-prehistoricos/).
+- **Cañaveras**: Turismo de Castilla-La Mancha sobre [el pueblo y el cerro del Castillo](https://www.turismocastillalamancha.es/es/destinos/encanto-rural/cuenca/ca-averas) y [la Ruta de las Caras de Buendía](https://www.turismocastillalamancha.es/es/naturaleza/rutas/senderismo/ruta-de-las-caras-de-buendia).
+- **Alcalá de Henares**: Ayuntamiento de Alcalá sobre [las cigüeñas en 2024](https://www.ayto-alcaladehenares.es/alcala-de-henares-cerro-2024-con-un-censo-de-105-parejas-de-ciguenas-blancas/) y [Complutum](https://patrimoniohistorico.ayto-alcaladehenares.es/complutum/); [Museo Casa Natal de Cervantes](https://www.comunidad.madrid/docs/assets/2024/08/20/folleto_museo_casa_natal_cervantes.espanol_0.pdf).
+- **Sonseca**: Turismo de Castilla-La Mancha sobre [el pueblo y San Pedro de la Mata](https://www.turismocastillalamancha.es/es/destinos/encanto-rural/toledo/sonseca) y [la Torre Tolanca](https://www.turismocastillalamancha.es/es/cultura-y-patrimonio/castillos/toledo/castillo-de-torre-tolanca); [ingredientes del mazapán de Toledo](https://ficheroscomunes.castillalamancha.es/agricultura-dop/PLIEGO_CONDICIONES_IGP_MAZAPAN_TOLEDO.pdf).
 
 ### Controles del Ping Pong 🏓
 

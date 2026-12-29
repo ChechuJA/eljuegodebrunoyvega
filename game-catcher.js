@@ -136,6 +136,72 @@
     return h;
   }
 
+  // ---------- postales de las aventuras ----------
+  function trip(place) {
+    const location = place.nombre + ' · ' + place.provincia;
+    const population = place.habitantes + ' HABITANTES EN 2025';
+    let deck = [], fact, joke, answers = [];
+
+    function show(g, title, message, { action = 'V · VERDADERO / F · FALSO', onContinue, onAnswer }) {
+      g.showCard({
+        label: `${location}. ${population}. ${title} ${message} ${action}`,
+        onKey(e) {
+          if (onAnswer) {
+            if (e.code === 'KeyV' || e.code === 'KeyF') onAnswer(e.code === 'KeyV');
+          } else if (e.code === 'Space' || e.code === 'Enter') onContinue();
+        },
+        render(ctx) {
+          ctx.fillStyle = 'rgba(20,30,70,.52)'; ctx.fillRect(0, 0, W, H);
+          K.panel(ctx, 52, 42, 696, 416, { fill: '#fffcf1', stroke: '#ffd45c', radius: 32 });
+          A.mascot(ctx, 'vega', 119, 100, 32, { mood: 'happy', body: false, look: 1 });
+          A.mascot(ctx, 'bruno', 681, 100, 32, { mood: 'happy', body: false, look: -1 });
+          text(ctx, location, 400, 85, { size: 27, color: '#2b3a67', weight: 700 });
+          text(ctx, population, 400, 119, { size: 21, color: '#49577b' });
+          text(ctx, title, 400, 179, { size: 32, color: '#6434ad', weight: 700 });
+          const style = { size: 28, color: '#21305b', weight: 600 };
+          const lines = K.wrap(ctx, message, 612, style);
+          lines.forEach((line, i) => text(ctx, line, 400, 272 + (i - (lines.length - 1) / 2) * 36, style));
+          if (onAnswer) {
+            g.ui.button('true', 104, 363, 286, 64, 'V · VERDADERO', { color: '#087754', size: 25, onClick: () => onAnswer(true) });
+            g.ui.button('false', 410, 363, 286, 64, 'F · FALSO', { color: '#9c3974', size: 25, onClick: () => onAnswer(false) });
+          } else {
+            g.ui.button('continue', 144, 363, 512, 64, action, { color: '#334ebc', size: 24, onClick: onContinue });
+          }
+        }
+      });
+    }
+
+    function read(g) {
+      if (!deck.length) {
+        deck = K.shuffle(place.pistas);
+        if (deck[deck.length - 1][0] === fact) deck.unshift(deck.pop());
+      }
+      [fact, joke] = deck.pop();
+      show(g, '¿SABÍAS QUE…?', fact, { action: 'ESPACIO · SEGUIR', onContinue: () => g.showCard(null) });
+    }
+
+    function quiz(g, { last = false, onCorrect, onContinue } = {}) {
+      if (!answers.length) answers = K.shuffle([true, false]);
+      const truth = answers.pop();
+      function answerQuestion(answer) {
+        const ok = answer === truth;
+        if (ok && onCorrect) onCorrect();
+        g.sound.play(ok ? 'great' : 'tick');
+        const title = (ok ? '¡MUY BIEN! ' : '¡CASI! ') + (truth ? 'ES VERDADERO.' : 'ES FALSO.');
+        show(g, title, fact, {
+          action: last ? 'ESPACIO · CONTINUAR' : 'ESPACIO · OTRA PISTA',
+          onContinue() {
+            g.showCard(null);
+            if (onContinue) onContinue();
+            if (!last) read(g);
+          }
+        });
+      }
+      show(g, '¿VERDADERO O FALSO?', truth ? fact : joke, { onAnswer: answerQuestion });
+    }
+    return { read, quiz };
+  }
+
   // ---------- motor «cesta» ----------
   const POWER_SECONDS = 7;
   const POWER_DEFAULT = { wide: '¡Cesta grande!', magnet: '¡Imán!', slow: '¡Cámara lenta!', heart: '¡Un corazón más!' };
@@ -236,9 +302,11 @@
         x: W / 2, vx: 0, tx: null, lean: 0, widthK: 1, items: [], spawnIn: 0.5, powerCool: 3,
         score: 0, lives: maxLives, level: 1, goodCaught: 0, combo: 0, comboT: 0, bestCombo: 0, bad: 0,
         left: skin.duration || 0, power: { wide: 0, magnet: 0, slow: 0 }, mood: 'happy', moodT: 0, pulse: 0,
-        banner: null, hintT: 7
+        banner: null, hintT: 7, trip: skin.place && trip(skin.place)
       }),
+      onStart(s, g) { if (s.trip) s.trip.read(g); },
       update(s, dt, g) {
+        const previousLevel = s.level;
         const L = g.isDown('ArrowLeft') || g.isDown('KeyA'), R = g.isDown('ArrowRight') || g.isDown('KeyD');
         if (L || R) { s.tx = null; s.vx = lerp(s.vx, ((R ? 1 : 0) - (L ? 1 : 0)) * cat.speed, 1 - Math.exp(-16 * dt)); }
         else if (s.tx !== null) {
@@ -281,8 +349,11 @@
         }
 
         if (skin.duration) s.left -= dt;
-        if (s.lives <= 0) end(g, s, true);
-        else if (skin.duration && s.left <= 0) end(g, s, false);
+        if (s.lives <= 0 || (skin.duration && s.left <= 0)) {
+          const finish = () => end(g, s, s.lives <= 0);
+          if (s.trip) s.trip.quiz(g, { last: true, onContinue: finish });
+          else finish();
+        } else if (s.trip && s.level !== previousLevel) s.trip.quiz(g);
       },
       render(ctx, s, g) {
         skin.drawBackground(ctx, g.t, s);
@@ -329,6 +400,6 @@
   }
 
   K.catcher = { start };
-  K.adv = { layer, tile, bubble, shell, walker, hero };
+  K.adv = { layer, tile, bubble, shell, walker, hero, trip };
   void H;
 })();

@@ -369,8 +369,10 @@ window.registerGame = function () {
     id: 'canaveras',
     title: 'Cañaveras',
     best: { key: 'canaverasRecord' },
+    onStart(s, g) { s.trip.read(g); },
     init: () => {
       const s = {
+        trip: adv.trip(K.data.lugares.canaveras),
         hero: adv.hero(GROUND, { gravity: 2100, jump: 760 }), things: [], scroll: 0, speed: 0, runT: 0, slow: 1, inv: 0, duckT: 0,
         score: 0, lives: 3, streak: 0, streakT: 0, sets: 0, set: { seta: false, flor: false, tomillo: false, miel: false },
         elapsed: 0, left: RUN, prog: 0, patterns: 0, untilSpawn: 240, mood: 'happy', moodT: 0, tip: { str: 'Espacio o ↑: saltar · ↓: agacharse', t: 6 },
@@ -430,8 +432,8 @@ window.registerGame = function () {
       }
       if (s.ending) {
         s.endT += dt;
-        if (s.ending === 'win' && s.endT > 1.9) finishRun(g, s, true);
-        else if (s.ending === 'lose' && s.endT > 1) finishRun(g, s, false);
+        const win = s.ending === 'win';
+        if (s.endT > (win ? 1.9 : 1)) s.trip.quiz(g, { last: true, onContinue: () => finishRun(g, s, win) });
       }
     },
     render(ctx, s, g) {

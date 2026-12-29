@@ -13,6 +13,8 @@ window.GAME_CATEGORIES = [
   { id: 'aventuras', emoji: '🏡', title: 'Nuestras aventuras', blurb: 'Lugares y momentos de la familia.', color: '#e0803a' }
 ];
 
+const controlesPostales = [['Espacio o toque', 'Seguir tras leer la pista'], ['V / F o toque', 'Verdadero o falso']];
+
 window.GAMES_CATALOG = [
   // ---------- ⌨️ Teclado y palabras ----------
   { id: 'letras-globos', file: 'script-letras-globos.js', title: 'Letras y globos', emoji: '🎈', color: '#ff5d73', ages: [4, 6], category: 'teclado', keyboard: true,
@@ -284,15 +286,15 @@ window.GAMES_CATALOG = [
 
   // ---------- 🏡 Nuestras aventuras ----------
   { id: 'recoge-moras', file: 'script-recoge-moras.js', title: 'Recoge moras', emoji: '🫐', color: '#7048e8', ages: [4, 8], category: 'aventuras',
-    tagline: 'Llena la cesta de moras maduras.',
-    goal: 'Mueve la cesta y atrapa las moras maduras de la zarza. Esquiva las verdes (restan una vida) y las avispas (te quitan una mora).',
-    controls: [['← → · A D', 'Mover la cesta'], ['🖱️', 'o arrastra']],
+    tagline: 'Llena la cesta en Morasverdes (Salamanca).',
+    goal: 'Lee una pista sobre Morasverdes y atrapa las moras maduras. Esquiva las verdes (restan una vida) y las avispas (te quitan una mora).',
+    controls: [['← → · A D', 'Mover la cesta'], ['🖱️', 'o arrastra'], ...controlesPostales],
     tip: 'Los botes de miel y la cesta grande te ayudan: ¡cógelos!',
     score: { key: 'recogeMorasRecord', unit: 'puntos' } },
   { id: 'canaveras', file: 'script-canaveras.js', title: 'Cañaveras', emoji: '🌾', color: '#a47148', ages: [4, 8], category: 'aventuras',
     tagline: 'Paseo por el campo de Cuenca.',
-    goal: 'Bruno camina con su mochila por el camino. Salta y agáchate para recoger setas, flores, tomillo y miel, y esquiva piedras, charcos y ramas.',
-    controls: [['Espacio · ↑', 'Saltar'], ['↓', 'Agacharse'], ['🖱️', 'Clic arriba o abajo']],
+    goal: 'Lee una pista de Cañaveras y recuérdala al final del paseo. Recoge setas, flores, tomillo y miel y esquiva piedras, charcos y ramas.',
+    controls: [['Espacio · ↑', 'Saltar'], ['↓', 'Agacharse'], ['🖱️', 'Clic arriba o abajo'], ...controlesPostales],
     tip: 'Salta un poco antes de la piedra y agáchate bajo las ramas.',
     score: { key: 'canaverasRecord', unit: 'puntos' } },
   { id: 'alonso-noel', file: 'script-alonso-noel.js', title: 'Alonso Noel', emoji: '🎅', color: '#c92a2a', ages: [4, 8], category: 'aventuras',
@@ -303,17 +305,17 @@ window.GAMES_CATALOG = [
     score: { key: 'alonsoNoelHigh', name: 'alonsoNoelHighName', unit: 'puntos' } },
   { id: 'alcala-canas-tapas', file: 'script-alcala-canas-tapas.js', title: 'Alcalá: tapas y zumos', emoji: '🍢', color: '#e8590c', ages: [5, 10], category: 'aventuras',
     tagline: 'Sirve a los clientes de la plaza.',
-    goal: 'Bruno y Vega atienden las mesas: mira lo que pide cada cliente y llévale su tapa y su bebida antes de que se impaciente.',
-    controls: [['1–6', 'Elegir tapa o bebida'], ['← →', 'Elegir mesa'], ['Espacio', 'Servir'], ['🖱️', 'Arrastra o toca la mesa']],
+    goal: 'Descubre Alcalá de Henares y ayuda a Bruno y Vega en la plaza. Lleva a cada cliente lo que pide antes de que se impaciente.',
+    controls: [['1–6', 'Elegir tapa o bebida'], ['← →', 'Elegir mesa'], ['Espacio', 'Servir'], ['🖱️', 'Arrastra o toca la mesa'], ...controlesPostales],
     tip: 'Sirve primero al cliente que tenga la barrita más baja.',
     score: { key: 'alcalaCañasTapasRecord', unit: 'puntos' } },
   { id: 'sonseca-camino', file: 'script-sonseca-camino.js', title: 'Sonseca: andando se hace el camino', emoji: '🧵', color: '#2f9e44', ages: [5, 10], category: 'aventuras',
     tagline: 'Un paseo por La Mancha hasta Sonseca.',
-    goal: 'Camina con Bruno y Vega entre molinos y encinas: salta las piedras y recoge conchas, agua y mazapán. En cada etapa responde a un «¿Sabías que…?».',
-    controls: [['Espacio · ↑', 'Saltar'], ['1 2 3', 'Responder'], ['🖱️', 'o haz clic']],
+    goal: 'Salta las piedras y recoge conchas, agua y mazapán. En cada etapa, lee una pista de Sonseca y gana 30 puntos si aciertas la pregunta.',
+    controls: [['Espacio · ↑', 'Saltar'], ['🖱️', 'o haz clic'], ...controlesPostales],
     tip: 'Bebe agua de vez en cuando para no quedarte sin fuerzas.',
     score: { key: 'sonsecaCaminoHigh', unit: 'puntos' } }
 ];
 
 // Súbelo (AAAA.MM.DD-n) al cambiar cualquier script-*.js para que los navegadores no usen la versión en caché.
-window.GAMES_VERSION = '2026.12.29-1';
+window.GAMES_VERSION = '2026.12.29-2';

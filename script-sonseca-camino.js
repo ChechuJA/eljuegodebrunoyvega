@@ -1,21 +1,10 @@
 // Sonseca: andando se hace el camino. Paseo tranquilo por La Mancha toledana con saltos, objetos y preguntas «¿Sabías que…?».
 window.registerGame = function () {
   const K = GameKit, A = K.art, adv = K.adv;
-  const { W, TAU, clamp, lerp, rnd, rint, pick, rr, text, paragraph, panel, easeOutBack } = K;
+  const { W, TAU, clamp, lerp, rnd, rint, pick, rr, text, panel, easeOutBack } = K;
 
   const GROUND = 430, HX = 190, HS = 1.1, STAGES = 5, STAR_SCORE = 900;
   const FLOOR = GROUND - 30;
-
-  const FACTS = [
-    { q: '¿Qué dulce se hace en los obradores de Sonseca?', o: ['El mazapán', 'Los churros', 'La tarta de manzana'], ex: 'El mazapán se hace con almendra y azúcar, y en Sonseca hay obradores artesanos.' },
-    { q: '¿En qué provincia está Sonseca?', o: ['Toledo', 'Cuenca', 'Madrid'], ex: 'Sonseca está en la provincia de Toledo, en Castilla-La Mancha.' },
-    { q: '¿Qué símbolo llevan los peregrinos del Camino de Santiago?', o: ['Una concha de vieira', 'Una pluma', 'Una campana'], ex: 'La concha de vieira señala el camino y los peregrinos la llevan en la mochila.' },
-    { q: '¿Para qué servían los molinos de La Mancha?', o: ['Para moler el grano', 'Para hacer queso', 'Para dar luz'], ex: 'Con sus aspas movidas por el viento molían el trigo para hacer harina.' },
-    { q: '¿Quién escribió Don Quijote de la Mancha?', o: ['Cervantes', 'Lope de Vega', 'Bécquer'], ex: 'Miguel de Cervantes, nacido en Alcalá de Henares, lo publicó en 1605.' },
-    { q: '¿Qué fruto dan las encinas?', o: ['Bellotas', 'Naranjas', 'Cerezas'], ex: 'Las encinas dan bellotas, que comen cerdos, ciervos y otros animales del monte.' },
-    { q: '¿Qué se cultiva mucho en los campos de La Mancha?', o: ['Cereales, como el trigo', 'Plátanos', 'Arroz'], ex: 'En La Mancha hay muchos campos de cereal, además de viñas y olivos.' }
-  ];
-  const shuffled = (arr) => arr.slice().sort(() => Math.random() - 0.5);
 
   // ---------- paisaje ----------
   function ridgeAt(w, base, waves, x) { let y = base; for (const [k, a, p] of waves) y -= a * Math.sin(TAU * k * x / w + p); return y; }
@@ -194,14 +183,9 @@ window.registerGame = function () {
   }
 
   // ---------- partida ----------
-  function newQuiz(s) {
-    const f = s.facts[s.stage];
-    const opts = shuffled(f.o.map((t, i) => ({ t, ok: i === 0 })));
-    s.quiz = { q: f.q, opts, ex: f.ex, picked: -1 };
-  }
   function finishRun(g, s) {
     const stars = 1 + (s.correct >= 3 ? 1 : 0) + (s.score >= STAR_SCORE ? 1 : 0);
-    g.finish({ title: '¡Hemos llegado a Sonseca!', subtitle: 'Bruno y Vega ya huelen el mazapán.', stars, score: s.score, scoreLabel: 'Puntos', stats: [['Sabías que… acertadas', s.correct + ' de ' + STAGES]], win: true });
+    g.finish({ title: '¡Hemos llegado a Sonseca!', subtitle: 'Bruno y Vega ya huelen el mazapán.', stars, score: s.score, scoreLabel: 'Puntos', stats: [['Aciertos', s.correct + ' de ' + STAGES]], win: true });
   }
   function collect(g, s, th) {
     th.done = true; const d = ITEM[th.type];
@@ -217,8 +201,8 @@ window.registerGame = function () {
     g.fx.burst(HX, GROUND - 6, { colors: ['#e2c48d', '#f3e3bd'], count: 10, speed: 70, life: 0.5, gravity: 200 });
     g.fx.float(HX + 30, GROUND - 100, '¡Ups, una piedra!', '#ffe0a8', 26);
   }
-  function nextStage(g, s) {
-    s.quiz = null; s.stage++;
+  function nextStage(s) {
+    s.stage++;
     if (s.stage >= STAGES) { put(s, 'meta', W + 160, 0); s.meta = s.things[s.things.length - 1]; s.phase = 'walk'; s.spawning = false; }
     else { s.phase = 'walk'; s.stageDist = 0; s.stageLen = 2900 + s.stage * 170; s.spawning = true; s.untilSpawn = 120; s.noStumble = s.stumbles; say(s, 'Etapa ' + (s.stage + 1) + ' de ' + STAGES, 2.2); }
   }
@@ -260,45 +244,21 @@ window.registerGame = function () {
     }
     ctx.restore();
   }
-  function renderQuiz(ctx, s, g) {
-    const q = s.quiz;
-    ctx.fillStyle = 'rgba(20,30,70,.35)'; ctx.fillRect(0, 0, W, 500);
-    panel(ctx, 70, 78, 660, 360, { fill: 'rgba(255,252,240,.97)', stroke: '#e8b84a', radius: 26 });
-    text(ctx, '¿Sabías que…?', W / 2, 104, { size: 28, color: '#b36a1a', weight: 700 });
-    text(ctx, 'Etapa ' + (s.stage + 1) + ' de ' + STAGES, 700, 104, { size: 16, color: '#8a7a5a', weight: 700, align: 'right' });
-    A.mascot(ctx, 'vega', 124, 160, 26, { mood: q.picked < 0 ? 'happy' : q.opts[q.picked].ok ? 'cheer' : 'wow', t: g.t });
-    A.mascot(ctx, 'bruno', 676, 160, 26, { mood: q.picked < 0 ? 'happy' : q.opts[q.picked].ok ? 'cheer' : 'wow', t: g.t, flip: true });
-    paragraph(ctx, q.q, W / 2, 150, 450, { size: 25, color: '#2b3a67', weight: 700, lineHeight: 31 });
-    if (q.picked < 0) {
-      q.opts.forEach((o, i) => g.ui.button('opt' + i, 140, 222 + i * 70, 520, 58, (i + 1) + ' · ' + o.t, { color: '#4263eb', key: String(i + 1), size: 24, onClick: () => answer(g, s, i) }));
-    } else {
-      const ok = q.opts[q.picked].ok, right = q.opts.find((o) => o.ok).t;
-      text(ctx, ok ? '¡Correcto! +30' : '¡Casi! Era: ' + right, W / 2, 226, { size: 30, color: ok ? '#2f9e44' : '#d9480f', weight: 700 });
-      paragraph(ctx, q.ex, W / 2, 274, 540, { size: 23, color: '#3a3a3a', weight: 600, lineHeight: 30 });
-      g.ui.button('next', 250, 364, 300, 58, s.stage + 1 >= STAGES ? '¡A Sonseca!' : 'Seguir andando', { color: '#2f9e44', size: 24, onClick: () => nextStage(g, s) });
-    }
-  }
-  function answer(g, s, i) {
-    const q = s.quiz; if (q.picked >= 0) return;
-    q.picked = i;
-    if (q.opts[i].ok) { s.score += 30; s.correct++; g.fx.confetti({ count: 40 }); g.sound.play('win'); } else g.sound.play('click');
-  }
-
   return K.start({
     id: 'sonseca-camino',
     title: 'Sonseca: andando se hace el camino',
     best: { key: 'sonsecaCaminoHigh' },
+    onStart(s, g) { s.trip.read(g); },
     init: () => {
       const s = {
         hero: adv.hero(GROUND, { gravity: 1750, jump: 690 }), things: [], hist: [], clock: 0, scroll: 0, speed: 0, runT: 0, slowT: 0,
         score: 0, thirst: 100, stage: 0, stageDist: 0, stageLen: 2900, spawning: true, untilSpawn: 260, patterns: 0, phase: 'walk',
-        mood: 'happy', moodT: 0, correct: 0, stumbles: 0, noStumble: 0, quiz: null, meta: null, arriveT: 0, endT: 0,
-        facts: shuffled(FACTS).slice(0, STAGES), tip: { str: 'Espacio, ↑ o clic: saltar', t: 6 }, tipWater: false, dust: 0
+        mood: 'happy', moodT: 0, correct: 0, stumbles: 0, noStumble: 0, meta: null, arriveT: 0, endT: 0,
+        trip: adv.trip(K.data.lugares.sonseca), tip: { str: 'Espacio, ↑ o clic: saltar', t: 6 }, tipWater: false, dust: 0
       };
       return s;
     },
-    onKey(e, s, g) {
-      if (s.phase === 'quiz') { if ((e.code === 'Space' || e.code === 'Enter') && s.quiz && s.quiz.picked >= 0) nextStage(g, s); return; }
+    onKey(e, s) {
       if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Enter') s.hero.jump();
     },
     onPointer(type, x, y, s) { if (type === 'down' && s.phase === 'walk') s.hero.jump(); },
@@ -307,7 +267,6 @@ window.registerGame = function () {
       s.hist.push([s.clock, s.hero.y]); while (s.hist.length > 60 && s.hist[0][0] < s.clock - 1) s.hist.shift();
       s.moodT -= dt; if (s.moodT <= 0) s.mood = 'happy';
       if (s.tip) { s.tip.t -= dt; if (s.tip.t <= 0) s.tip = null; }
-      if (s.phase === 'quiz') { s.speed = 0; return; }
       s.slowT = Math.max(0, s.slowT - dt);
       const base = 170 + s.stage * 12;
       let target = s.phase === 'walk' ? base : 0;
@@ -347,7 +306,12 @@ window.registerGame = function () {
         if (s.arriveT > 1.5 && s.speed < 10) {
           if (s.stumbles === s.noStumble && s.stage > 0) { s.score += 20; g.fx.float(W / 2, 170, '¡Etapa sin tropiezos! +20', '#ffe066', 30); }
           if (s.thirst >= 50) { s.score += 10; }
-          s.phase = 'quiz'; newQuiz(s); g.sound.play('tick');
+          s.speed = 0;
+          s.trip.quiz(g, {
+            last: s.stage + 1 === STAGES,
+            onCorrect() { s.score += 30; s.correct++; g.fx.confetti({ count: 40 }); },
+            onContinue: () => nextStage(s)
+          });
         }
       }
       if (s.meta && s.phase === 'walk' && s.meta.x <= 250) { s.phase = 'end'; s.endT = 0; g.fx.confetti({ count: 100 }); g.sound.play('win'); }
@@ -382,7 +346,6 @@ window.registerGame = function () {
         text(ctx, s.tip.str, W / 2, 135, { size: 22, color: '#fff', weight: 600 });
         ctx.restore();
       }
-      if (s.phase === 'quiz' && s.quiz) renderQuiz(ctx, s, g);
     }
   });
 };

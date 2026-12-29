@@ -307,6 +307,7 @@ window.registerGame = function () {
   const SKIN = {
     id: 'recoge-moras',
     title: 'Recoge moras',
+    place: K.data.lugares.morasverdes,
     best: { key: 'recogeMorasRecord' },
     scoreLabel: 'Puntos',
     hint: 'Moras negras sí · verdes y avispas no',
